@@ -264,6 +264,7 @@ func TestDevicesListAndMutations(t *testing.T) {
 		{"device", "routes", "list", "n1"},
 		{"device", "routes", "set", "n1", "10.0.0.0/24"},
 		{"device", "attrs", "get", "n1"},
+		{"device", "delete", "n1"},
 	}
 	for _, cmd := range cmds {
 		var out, errOut bytes.Buffer
@@ -282,6 +283,7 @@ func TestDevicesListAndMutations(t *testing.T) {
 		"GET /api/v2/device/n1/routes",
 		"POST /api/v2/device/n1/routes",
 		"GET /api/v2/device/n1/attributes",
+		"DELETE /api/v2/device/n1",
 	}
 	if !equalStrings(paths, wantPaths) {
 		t.Fatalf("paths = %#v", paths)
@@ -294,6 +296,7 @@ func TestDevicesListAndMutations(t *testing.T) {
 		`{"tags":["tag:prod"]}`,
 		"",
 		`{"routes":["10.0.0.0/24"]}`,
+		"",
 		"",
 	}
 	if !equalStrings(bodies, wantBodies) {
@@ -352,6 +355,249 @@ func TestBreadthReadCommands(t *testing.T) {
 	if len(paths) != len(cmds) {
 		t.Fatalf("got %d paths, want %d: %#v", len(paths), len(cmds), paths)
 	}
+}
+
+func TestKeyCommands(t *testing.T) {
+	keyFile := filepath.Join(t.TempDir(), "key.json")
+	keyBody := `{"description":"test","expirySeconds":3600}`
+	if err := os.WriteFile(keyFile, []byte(keyBody), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	var got []requestRecord
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, readRequestRecord(t, r))
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v2/tailnet/example.com/keys":
+			w.Write([]byte(`{"keys":[{"id":"k1"}]}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v2/tailnet/example.com/keys/k1":
+			w.Write([]byte(`{"id":"k1"}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v2/tailnet/example.com/keys":
+			w.Write([]byte(`{"id":"k2"}`))
+		case r.Method == http.MethodDelete && r.URL.Path == "/api/v2/tailnet/example.com/keys/k1":
+			w.WriteHeader(http.StatusOK)
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.String())
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer ts.Close()
+
+	cmds := [][]string{
+		{"keys", "list", "--all"},
+		{"key", "get", "k1"},
+		{"key", "create", "--from-file=" + keyFile},
+		{"key", "delete", "k1"},
+	}
+	for _, cmd := range cmds {
+		runTestCommand(t, ts, cmd...)
+	}
+
+	want := []requestRecord{
+		{method: "GET", path: "/api/v2/tailnet/example.com/keys", query: "all=true"},
+		{method: "GET", path: "/api/v2/tailnet/example.com/keys/k1"},
+		{method: "POST", path: "/api/v2/tailnet/example.com/keys", body: `{"capabilities":{"devices":{"create":{"reusable":false,"ephemeral":false,"tags":null,"preauthorized":false}}},"expirySeconds":3600,"description":"test"}`},
+		{method: "DELETE", path: "/api/v2/tailnet/example.com/keys/k1"},
+	}
+	if !equalRecords(got, want) {
+		t.Fatalf("requests = %#v", got)
+	}
+}
+
+func TestDNSCommands(t *testing.T) {
+	dir := t.TempDir()
+	prefsFile := writeTempFile(t, dir, "prefs.json", `{"magicDNS":true}`)
+	splitFile := writeTempFile(t, dir, "split.json", `{"corp.example.com":["10.0.0.53"]}`)
+	configFile := writeTempFile(t, dir, "config.json", `{"nameservers":[{"address":"1.1.1.1"}],"preferences":{"magicDNS":true}}`)
+
+	var got []requestRecord
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, readRequestRecord(t, r))
+		switch r.URL.Path {
+		case "/api/v2/tailnet/example.com/dns/nameservers":
+			if r.Method == http.MethodGet {
+				w.Write([]byte(`{"dns":["1.1.1.1"]}`))
+			}
+		case "/api/v2/tailnet/example.com/dns/preferences":
+			if r.Method == http.MethodGet {
+				w.Write([]byte(`{"magicDNS":true}`))
+			}
+		case "/api/v2/tailnet/example.com/dns/searchpaths":
+			if r.Method == http.MethodGet {
+				w.Write([]byte(`{"searchPaths":["corp.example.com"]}`))
+			}
+		case "/api/v2/tailnet/example.com/dns/split-dns":
+			if r.Method == http.MethodGet || r.Method == http.MethodPatch {
+				w.Write([]byte(`{"corp.example.com":["10.0.0.53"]}`))
+			}
+		case "/api/v2/tailnet/example.com/dns/configuration":
+			if r.Method == http.MethodGet {
+				w.Write([]byte(`{"nameservers":[{"address":"1.1.1.1"}]}`))
+			}
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer ts.Close()
+
+	cmds := [][]string{
+		{"dns", "nameservers", "list"},
+		{"dns", "nameservers", "set", "1.1.1.1", "8.8.8.8"},
+		{"dns", "preferences", "get"},
+		{"dns", "preferences", "set", "--from-file=" + prefsFile},
+		{"dns", "searchpaths", "list"},
+		{"dns", "searchpaths", "set", "corp.example.com"},
+		{"dns", "split", "get"},
+		{"dns", "split", "set", "--from-file=" + splitFile},
+		{"dns", "split", "update", "--from-file=" + splitFile},
+		{"dns", "config", "get"},
+		{"dns", "config", "set", "--from-file=" + configFile},
+	}
+	for _, cmd := range cmds {
+		runTestCommand(t, ts, cmd...)
+	}
+
+	want := []requestRecord{
+		{method: "GET", path: "/api/v2/tailnet/example.com/dns/nameservers"},
+		{method: "POST", path: "/api/v2/tailnet/example.com/dns/nameservers", body: `{"dns":["1.1.1.1","8.8.8.8"]}`},
+		{method: "GET", path: "/api/v2/tailnet/example.com/dns/preferences"},
+		{method: "POST", path: "/api/v2/tailnet/example.com/dns/preferences", body: `{"magicDNS":true}`},
+		{method: "GET", path: "/api/v2/tailnet/example.com/dns/searchpaths"},
+		{method: "POST", path: "/api/v2/tailnet/example.com/dns/searchpaths", body: `{"searchPaths":["corp.example.com"]}`},
+		{method: "GET", path: "/api/v2/tailnet/example.com/dns/split-dns"},
+		{method: "PUT", path: "/api/v2/tailnet/example.com/dns/split-dns", body: `{"corp.example.com":["10.0.0.53"]}`},
+		{method: "PATCH", path: "/api/v2/tailnet/example.com/dns/split-dns", body: `{"corp.example.com":["10.0.0.53"]}`},
+		{method: "GET", path: "/api/v2/tailnet/example.com/dns/configuration"},
+		{method: "POST", path: "/api/v2/tailnet/example.com/dns/configuration", body: `{"nameservers":[{"address":"1.1.1.1"}],"preferences":{"magicDNS":true}}`},
+	}
+	if !equalRecords(got, want) {
+		t.Fatalf("requests = %#v", got)
+	}
+}
+
+func TestSettingsPatch(t *testing.T) {
+	settingsFile := writeTempFile(t, t.TempDir(), "settings.json", `{"devicesApprovalOn":true}`)
+	var got []requestRecord
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, readRequestRecord(t, r))
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer ts.Close()
+
+	runTestCommand(t, ts, "settings", "patch", "--from-file="+settingsFile)
+
+	want := []requestRecord{
+		{method: "PATCH", path: "/api/v2/tailnet/example.com/settings", body: `{"aclsExternallyManagedOn":null,"aclsExternalLink":null,"devicesApprovalOn":true}`},
+	}
+	if !equalRecords(got, want) {
+		t.Fatalf("requests = %#v", got)
+	}
+}
+
+func TestSingularReadAndActionCommands(t *testing.T) {
+	var got []requestRecord
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, readRequestRecord(t, r))
+		switch r.URL.Path {
+		case "/api/v2/users/u1":
+			w.Write([]byte(`{"id":"u1"}`))
+		case "/api/v2/webhooks/wh1":
+			w.Write([]byte(`{"endpointId":"wh1"}`))
+		case "/api/v2/webhooks/wh1/test":
+			w.WriteHeader(http.StatusOK)
+		case "/api/v2/webhooks/wh1/rotate":
+			w.Write([]byte(`{"endpointId":"wh1","secret":"new"}`))
+		case "/api/v2/tailnet/example.com/vip-services/svc:one":
+			w.Write([]byte(`{"name":"svc:one"}`))
+		case "/api/v2/posture/integrations/p1":
+			w.Write([]byte(`{"id":"p1"}`))
+		case "/api/v2/tailnet/example.com/aws-external-id":
+			w.Write([]byte(`{"externalId":"eid","tailscaleAwsAccountId":"123"}`))
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer ts.Close()
+
+	cmds := [][]string{
+		{"user", "get", "u1"},
+		{"webhook", "get", "wh1"},
+		{"webhook", "test", "wh1"},
+		{"webhook", "rotate-secret", "wh1"},
+		{"service", "get", "svc:one"},
+		{"posture", "integrations", "get", "p1"},
+		{"logs", "aws-external-id", "get-or-create", "--reusable"},
+	}
+	for _, cmd := range cmds {
+		runTestCommand(t, ts, cmd...)
+	}
+
+	want := []requestRecord{
+		{method: "GET", path: "/api/v2/users/u1"},
+		{method: "GET", path: "/api/v2/webhooks/wh1"},
+		{method: "POST", path: "/api/v2/webhooks/wh1/test"},
+		{method: "POST", path: "/api/v2/webhooks/wh1/rotate"},
+		{method: "GET", path: "/api/v2/tailnet/example.com/vip-services/svc:one"},
+		{method: "GET", path: "/api/v2/posture/integrations/p1"},
+		{method: "POST", path: "/api/v2/tailnet/example.com/aws-external-id", body: `{"reusable":true}`},
+	}
+	if !equalRecords(got, want) {
+		t.Fatalf("requests = %#v", got)
+	}
+}
+
+type requestRecord struct {
+	method string
+	path   string
+	query  string
+	body   string
+}
+
+func readRequestRecord(t *testing.T, r *http.Request) requestRecord {
+	t.Helper()
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return requestRecord{
+		method: r.Method,
+		path:   r.URL.Path,
+		query:  r.URL.RawQuery,
+		body:   string(body),
+	}
+}
+
+func runTestCommand(t *testing.T, ts *httptest.Server, cmd ...string) string {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	args := append([]string{"--base-url=" + ts.URL, "--tailnet=example.com", "--api-key=tskey-api-test"}, cmd...)
+	if err := run(context.Background(), args, &out, &errOut, emptyEnv, ts.Client()); err != nil {
+		t.Fatalf("%v: %v", cmd, err)
+	}
+	return out.String()
+}
+
+func writeTempFile(t *testing.T, dir, name, contents string) string {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func equalRecords(a, b []requestRecord) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func equalStrings(a, b []string) bool {
