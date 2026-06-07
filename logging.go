@@ -23,7 +23,10 @@ func runLogs(ctx context.Context, api *apiClient, args []string, stdout io.Write
 		if err != nil {
 			return err
 		}
-		return writeJSON(stdout, cfg)
+		if api.json {
+			return writeJSON(stdout, cfg)
+		}
+		return writeLogstreamConfig(stdout, cfg)
 	case "aws-external-id":
 		if len(args) < 2 || args[1] != "get-or-create" {
 			return errors.New("usage: tsadm logs aws-external-id get-or-create [--reusable]")
@@ -41,8 +44,38 @@ func runLogs(ctx context.Context, api *apiClient, args []string, stdout io.Write
 		if err != nil {
 			return err
 		}
-		return writeJSON(stdout, id)
+		if api.json {
+			return writeJSON(stdout, id)
+		}
+		return writeAWSExternalID(stdout, id)
 	default:
 		return fmt.Errorf("unknown logs command %q", args[0])
 	}
+}
+
+func writeLogstreamConfig(w io.Writer, cfg *tsclient.LogstreamConfiguration) error {
+	if cfg == nil {
+		return writeKV(w, nil)
+	}
+	return writeKV(w, [][2]string{
+		{"Log Type", string(cfg.LogType)},
+		{"Destination", string(cfg.DestinationType)},
+		{"URL", cfg.URL},
+		{"User", cfg.User},
+		{"Upload Period Minutes", fmt.Sprint(cfg.UploadPeriodMinutes)},
+		{"Compression", string(cfg.CompressionFormat)},
+		{"S3 Bucket", cfg.S3Bucket},
+		{"S3 Region", cfg.S3Region},
+		{"GCS Bucket", cfg.GCSBucket},
+	})
+}
+
+func writeAWSExternalID(w io.Writer, id *tsclient.AWSExternalID) error {
+	if id == nil {
+		return writeKV(w, nil)
+	}
+	return writeKV(w, [][2]string{
+		{"External ID", id.ExternalID},
+		{"Tailscale AWS Account ID", id.TailscaleAWSAccountID},
+	})
 }

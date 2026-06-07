@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+
+	tsclient "tailscale.com/client/tailscale/v2"
 )
 
 func runUsers(ctx context.Context, api *apiClient, noun string, args []string, stdout io.Writer) error {
@@ -16,7 +18,10 @@ func runUsers(ctx context.Context, api *apiClient, noun string, args []string, s
 		if err != nil {
 			return err
 		}
-		return writeJSON(stdout, users)
+		if api.json {
+			return writeJSON(stdout, users)
+		}
+		return writeUserList(stdout, users)
 	}
 	if len(args) != 2 || args[0] != "get" {
 		return errors.New("usage: tsadm user get <user-id>")
@@ -28,5 +33,43 @@ func runUsers(ctx context.Context, api *apiClient, noun string, args []string, s
 	if user == nil {
 		return fmt.Errorf("user %q not found", args[1])
 	}
-	return writeJSON(stdout, user)
+	if api.json {
+		return writeJSON(stdout, user)
+	}
+	return writeUser(stdout, user)
+}
+
+func writeUserList(w io.Writer, users []tsclient.User) error {
+	rows := make([][]string, 0, len(users))
+	for _, u := range users {
+		rows = append(rows, []string{
+			u.ID,
+			u.LoginName,
+			u.DisplayName,
+			string(u.Role),
+			string(u.Status),
+			fmt.Sprint(u.DeviceCount),
+			yesNo(u.CurrentlyConnected),
+		})
+	}
+	return writeTable(w, []string{"ID", "LOGIN", "NAME", "ROLE", "STATUS", "DEVICES", "ONLINE"}, rows)
+}
+
+func writeUser(w io.Writer, u *tsclient.User) error {
+	if u == nil {
+		return writeKV(w, nil)
+	}
+	return writeKV(w, [][2]string{
+		{"ID", u.ID},
+		{"Login", u.LoginName},
+		{"Name", u.DisplayName},
+		{"Role", string(u.Role)},
+		{"Status", string(u.Status)},
+		{"Type", string(u.Type)},
+		{"Tailnet", u.TailnetID},
+		{"Devices", fmt.Sprint(u.DeviceCount)},
+		{"Online", yesNo(u.CurrentlyConnected)},
+		{"Created", formatTime(u.Created)},
+		{"Last Seen", formatTime(u.LastSeen)},
+	})
 }

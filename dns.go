@@ -28,7 +28,10 @@ func runDNS(ctx context.Context, api *apiClient, args []string, stdout io.Writer
 			if err != nil {
 				return err
 			}
-			return writeJSON(stdout, ns)
+			if api.json {
+				return writeJSON(stdout, ns)
+			}
+			return writeStringList(stdout, "NAMESERVER", ns)
 		case "set":
 			if err := api.client.DNS().SetNameservers(ctx, args[2:]); err != nil {
 				return err
@@ -47,7 +50,10 @@ func runDNS(ctx context.Context, api *apiClient, args []string, stdout io.Writer
 			if err != nil {
 				return err
 			}
-			return writeJSON(stdout, prefs)
+			if api.json {
+				return writeJSON(stdout, prefs)
+			}
+			return writeKV(stdout, [][2]string{{"MagicDNS", yesNo(prefs.MagicDNS)}})
 		case "set":
 			fs := flag.NewFlagSet("dns preferences set", flag.ContinueOnError)
 			fs.SetOutput(io.Discard)
@@ -79,7 +85,10 @@ func runDNS(ctx context.Context, api *apiClient, args []string, stdout io.Writer
 			if err != nil {
 				return err
 			}
-			return writeJSON(stdout, paths)
+			if api.json {
+				return writeJSON(stdout, paths)
+			}
+			return writeStringList(stdout, "SEARCH PATH", paths)
 		case "set":
 			if err := api.client.DNS().SetSearchPaths(ctx, args[2:]); err != nil {
 				return err
@@ -98,7 +107,10 @@ func runDNS(ctx context.Context, api *apiClient, args []string, stdout io.Writer
 			if err != nil {
 				return err
 			}
-			return writeJSON(stdout, split)
+			if api.json {
+				return writeJSON(stdout, split)
+			}
+			return writeSplitDNS(stdout, split)
 		case "set", "update":
 			fs := flag.NewFlagSet("dns split "+args[1], flag.ContinueOnError)
 			fs.SetOutput(io.Discard)
@@ -123,7 +135,10 @@ func runDNS(ctx context.Context, api *apiClient, args []string, stdout io.Writer
 			if err != nil {
 				return err
 			}
-			return writeJSON(stdout, resp)
+			if api.json {
+				return writeJSON(stdout, resp)
+			}
+			return writeSplitDNS(stdout, resp)
 		default:
 			return fmt.Errorf("unknown dns split command %q", args[1])
 		}
@@ -137,7 +152,10 @@ func runDNS(ctx context.Context, api *apiClient, args []string, stdout io.Writer
 			if err != nil {
 				return err
 			}
-			return writeJSON(stdout, cfg)
+			if api.json {
+				return writeJSON(stdout, cfg)
+			}
+			return writeDNSConfig(stdout, cfg)
 		case "set":
 			fs := flag.NewFlagSet("dns config set", flag.ContinueOnError)
 			fs.SetOutput(io.Discard)
@@ -162,4 +180,37 @@ func runDNS(ctx context.Context, api *apiClient, args []string, stdout io.Writer
 	default:
 		return fmt.Errorf("unknown dns command %q", args[0])
 	}
+}
+
+func writeStringList(w io.Writer, header string, vals []string) error {
+	rows := make([][]string, 0, len(vals))
+	for _, v := range vals {
+		rows = append(rows, []string{v})
+	}
+	return writeTable(w, []string{header}, rows)
+}
+
+func writeSplitDNS(w io.Writer, split map[string][]string) error {
+	rows := make([][]string, 0, len(split))
+	for _, domain := range sortedMapKeys(split) {
+		rows = append(rows, []string{domain, join(split[domain])})
+	}
+	return writeTable(w, []string{"DOMAIN", "NAMESERVERS"}, rows)
+}
+
+func writeDNSConfig(w io.Writer, cfg *tsclient.DNSConfiguration) error {
+	if cfg == nil {
+		return writeKV(w, nil)
+	}
+	ns := make([]string, 0, len(cfg.Nameservers))
+	for _, resolver := range cfg.Nameservers {
+		ns = append(ns, resolver.Address)
+	}
+	return writeKV(w, [][2]string{
+		{"Nameservers", join(ns)},
+		{"Search Paths", join(cfg.SearchPaths)},
+		{"MagicDNS", yesNo(cfg.Preferences.MagicDNS)},
+		{"Override Local DNS", yesNo(cfg.Preferences.OverrideLocalDNS)},
+		{"Split DNS Domains", fmt.Sprint(len(cfg.SplitDNS))},
+	})
 }

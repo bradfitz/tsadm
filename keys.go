@@ -29,7 +29,10 @@ func runKeys(ctx context.Context, api *apiClient, args []string, stdout io.Write
 		if err != nil {
 			return err
 		}
-		return writeJSON(stdout, keys)
+		if api.json {
+			return writeJSON(stdout, keys)
+		}
+		return writeKeyList(stdout, keys)
 	case "get":
 		if len(args) != 2 {
 			return errors.New("usage: tsadm key get <key-id>")
@@ -38,7 +41,10 @@ func runKeys(ctx context.Context, api *apiClient, args []string, stdout io.Write
 		if err != nil {
 			return err
 		}
-		return writeJSON(stdout, key)
+		if api.json {
+			return writeJSON(stdout, key)
+		}
+		return writeKey(stdout, key)
 	case "create":
 		fs := flag.NewFlagSet("key create", flag.ContinueOnError)
 		fs.SetOutput(io.Discard)
@@ -57,7 +63,10 @@ func runKeys(ctx context.Context, api *apiClient, args []string, stdout io.Write
 		if err != nil {
 			return err
 		}
-		return writeJSON(stdout, key)
+		if api.json {
+			return writeJSON(stdout, key)
+		}
+		return writeKey(stdout, key)
 	case "delete":
 		if len(args) != 2 {
 			return errors.New("usage: tsadm key delete <key-id>")
@@ -69,4 +78,39 @@ func runKeys(ctx context.Context, api *apiClient, args []string, stdout io.Write
 	default:
 		return fmt.Errorf("unknown key command %q", args[0])
 	}
+}
+
+func writeKeyList(w io.Writer, keys []tsclient.Key) error {
+	rows := make([][]string, 0, len(keys))
+	for _, k := range keys {
+		rows = append(rows, []string{
+			k.ID,
+			firstNonEmpty(k.KeyType, "auth"),
+			k.Description,
+			formatTime(k.Created),
+			formatTime(k.Expires),
+			yesNo(!k.Revoked.IsZero()),
+		})
+	}
+	return writeTable(w, []string{"ID", "TYPE", "DESCRIPTION", "CREATED", "EXPIRES", "REVOKED"}, rows)
+}
+
+func writeKey(w io.Writer, k *tsclient.Key) error {
+	if k == nil {
+		return writeKV(w, nil)
+	}
+	return writeKV(w, [][2]string{
+		{"ID", k.ID},
+		{"Type", firstNonEmpty(k.KeyType, "auth")},
+		{"Description", k.Description},
+		{"Key", k.Key},
+		{"Created", formatTime(k.Created)},
+		{"Updated", formatTime(k.Updated)},
+		{"Expires", formatTime(k.Expires)},
+		{"Revoked", formatTime(k.Revoked)},
+		{"Invalid", yesNo(k.Invalid)},
+		{"User ID", k.UserID},
+		{"Scopes", join(k.Scopes)},
+		{"Tags", join(k.Tags)},
+	})
 }

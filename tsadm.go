@@ -21,6 +21,7 @@ type config struct {
 	apiKey      string
 	bearerToken string
 	baseURL     string
+	json        bool
 }
 
 func main() {
@@ -117,6 +118,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 
 func parseGlobalFlags(args []string, getenv func(string) (string, bool)) (config, []string, error) {
 	var cfg config
+	args, cfg.json = stripJSONFlag(args)
 	cfg.tailnet = envFirst(getenv, "TAILNET")
 	cfg.apiKey = envFirst(getenv, "TAILSCALE_API_KEY", "TSADM_API_KEY")
 	cfg.bearerToken = envFirst(getenv, "TAILSCALE_ACCESS_TOKEN", "TSADM_BEARER_TOKEN")
@@ -128,6 +130,7 @@ func parseGlobalFlags(args []string, getenv func(string) (string, bool)) (config
 	fs.StringVar(&cfg.apiKey, "api-key", cfg.apiKey, "Tailscale API key")
 	fs.StringVar(&cfg.bearerToken, "bearer-token", cfg.bearerToken, "OAuth bearer token")
 	fs.StringVar(&cfg.baseURL, "base-url", cfg.baseURL, "Tailscale API base URL")
+	fs.BoolVar(&cfg.json, "json", cfg.json, "emit JSON for commands that default to text tables")
 	if err := fs.Parse(args); err != nil {
 		return cfg, nil, err
 	}
@@ -140,6 +143,25 @@ func parseGlobalFlags(args []string, getenv func(string) (string, bool)) (config
 		return cfg, nil, fmt.Errorf("bearer token: %w", err)
 	}
 	return cfg, fs.Args(), nil
+}
+
+func stripJSONFlag(args []string) ([]string, bool) {
+	out := make([]string, 0, len(args))
+	jsonOut := false
+	for _, arg := range args {
+		switch arg {
+		case "--json":
+			jsonOut = true
+			continue
+		case "--json=true":
+			jsonOut = true
+			continue
+		case "--json=false":
+			continue
+		}
+		out = append(out, arg)
+	}
+	return out, jsonOut
 }
 
 func envFirst(getenv func(string) (string, bool), names ...string) string {
@@ -168,6 +190,7 @@ func resolveSecretValue(v string) (string, error) {
 
 type apiClient struct {
 	client *tsclient.Client
+	json   bool
 }
 
 func newAPIClient(cfg config, httpClient *http.Client) (*apiClient, error) {
@@ -191,7 +214,7 @@ func newAPIClient(cfg config, httpClient *http.Client) (*apiClient, error) {
 	if cfg.bearerToken != "" {
 		client.Auth = bearerAuth{token: cfg.bearerToken}
 	}
-	return &apiClient{client: client}, nil
+	return &apiClient{client: client, json: cfg.json}, nil
 }
 
 func parseClientBaseURL(raw string) (*url.URL, error) {
@@ -256,5 +279,6 @@ flags:
   --api-key=<key>            defaults to $TAILSCALE_API_KEY; file:<path> reads from a file
   --bearer-token=<token>     defaults to $TAILSCALE_ACCESS_TOKEN; file:<path> reads from a file
   --base-url=<url>           defaults to https://api.tailscale.com
+  --json                     emit JSON instead of the default text table
 `)
 }

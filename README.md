@@ -33,7 +33,7 @@ Useful global flags:
 --bearer-token=<token>    Use an OAuth bearer token.
                           A value of file:<path> reads the token from a file.
 --base-url=<url>          Override API base URL; defaults to the public API.
---json                    Emit JSON.
+--json                    Emit JSON instead of the default text table.
 --hujson                  Emit HUJSON where supported, currently policy files.
 --fields=<list>           Request selected API fields when supported.
 --filter=<k=v>            Add a server-side list filter; repeatable.
@@ -53,10 +53,13 @@ tsadm <resource> patch key=value key2=value2
 Output conventions:
 
 ```
-tsadm <resource> list              # human table by default
-tsadm <resource> list --json       # raw API-shaped JSON
+tsadm <resource> list              # concise text table by default
+tsadm <resource> list --json       # API-shaped JSON
 tsadm <resource> get ID --json
 ```
+
+Policy files are the exception: `policy get` preserves HUJSON by default, and
+`policy get --json` converts the policy file to JSON.
 
 ## Implemented Commands
 

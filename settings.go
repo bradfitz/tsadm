@@ -20,7 +20,10 @@ func runSettings(ctx context.Context, api *apiClient, args []string, stdout io.W
 		if err != nil {
 			return err
 		}
-		return writeJSON(stdout, settings)
+		if api.json {
+			return writeJSON(stdout, settings)
+		}
+		return writeSettings(stdout, settings)
 	case "patch":
 		fs := flag.NewFlagSet("settings patch", flag.ContinueOnError)
 		fs.SetOutput(io.Discard)
@@ -42,4 +45,23 @@ func runSettings(ctx context.Context, api *apiClient, args []string, stdout io.W
 	default:
 		return fmt.Errorf("unknown settings command %q", args[0])
 	}
+}
+
+func writeSettings(w io.Writer, s *tsclient.TailnetSettings) error {
+	if s == nil {
+		return writeKV(w, nil)
+	}
+	return writeKV(w, [][2]string{
+		{"ACLs Externally Managed", yesNo(s.ACLsExternallyManagedOn)},
+		{"ACLs External Link", s.ACLsExternalLink},
+		{"Device Approval", yesNo(s.DevicesApprovalOn)},
+		{"Device Auto Updates", yesNo(s.DevicesAutoUpdatesOn)},
+		{"Device Key Duration Days", fmt.Sprint(s.DevicesKeyDurationDays)},
+		{"User Approval", yesNo(s.UsersApprovalOn)},
+		{"External Tailnets Allowed For", string(s.UsersRoleAllowedToJoinExternalTailnets)},
+		{"Network Flow Logging", yesNo(s.NetworkFlowLoggingOn)},
+		{"Regional Routing", yesNo(s.RegionalRoutingOn)},
+		{"Posture Identity Collection", yesNo(s.PostureIdentityCollectionOn)},
+		{"HTTPS", yesNo(s.HTTPSEnabled)},
+	})
 }

@@ -32,7 +32,7 @@ func runPolicy(ctx context.Context, api *apiClient, args []string, stdout io.Wri
 			return err
 		}
 		body := []byte(acl.HuJSON)
-		if *asJSON {
+		if *asJSON || api.json {
 			body, err = hujson.Standardize(body)
 			if err != nil {
 				return fmt.Errorf("convert policy HUJSON to JSON: %w", err)

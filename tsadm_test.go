@@ -138,7 +138,7 @@ func TestDeviceGet(t *testing.T) {
 	err := run(context.Background(), []string{
 		"--base-url=" + ts.URL,
 		"--api-key=tskey-api-test",
-		"devices", "get", "n123",
+		"devices", "get", "n123", "--json",
 	}, &out, &errOut, emptyEnv, ts.Client())
 	if err != nil {
 		t.Fatal(err)
@@ -178,6 +178,28 @@ func TestDeviceGet(t *testing.T) {
   "distro": null
 }
 `
+	if out.String() != want {
+		t.Fatalf("out = %q", out.String())
+	}
+}
+
+func TestDevicesListTable(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"devices":[{"addresses":["100.64.0.1"],"name":"host.example.ts.net","nodeId":"n1","user":"alice@example.com","os":"linux","connectedToControl":true}]}`))
+	}))
+	defer ts.Close()
+
+	var out, errOut bytes.Buffer
+	err := run(context.Background(), []string{
+		"--base-url=" + ts.URL,
+		"--tailnet=example.com",
+		"--api-key=tskey-api-test",
+		"devices", "list",
+	}, &out, &errOut, emptyEnv, ts.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "ADDR        NAME                 USER               OS     STATUS  NODE ID\n100.64.0.1  host.example.ts.net  alice@example.com  linux  online  n1\n"
 	if out.String() != want {
 		t.Fatalf("out = %q", out.String())
 	}
