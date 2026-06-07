@@ -5,8 +5,7 @@
 https://tailscale.com/api
 
 The goal is to provide a stable, scriptable command line shape for the public
-Tailscale API while preserving the API's resource model. The command list below
-is a proposal, not an implementation checklist of completed commands.
+Tailscale API while preserving the API's resource model.
 
 ## Configuration
 
@@ -30,7 +29,9 @@ Useful global flags:
 ```
 --tailnet=<tailnet>       Tailnet to operate on; defaults to $TAILNET.
 --api-key=<key>           Use an API key with HTTP Basic authentication.
+                          A value of file:<path> reads the key from a file.
 --bearer-token=<token>    Use an OAuth bearer token.
+                          A value of file:<path> reads the token from a file.
 --base-url=<url>          Override API base URL; defaults to the public API.
 --json                    Emit JSON.
 --hujson                  Emit HUJSON where supported, currently policy files.
@@ -56,6 +57,68 @@ tsadm <resource> list              # human table by default
 tsadm <resource> list --json       # raw API-shaped JSON
 tsadm <resource> get ID --json
 ```
+
+## Implemented Commands
+
+This repository currently implements these commands:
+
+```
+tsadm policy get [--json]
+tsadm policy set [--from-file=file] [--etag=etag]
+tsadm policy validate [--from-file=file]
+
+tsadm devices list [--all]
+tsadm device get [--all] <device-id>
+tsadm device delete <device-id>
+tsadm device authorize <device-id>
+tsadm device deauthorize <device-id>
+tsadm device rename <device-id> <name>
+tsadm device tags set <device-id> [tag...]
+tsadm device routes list <device-id>
+tsadm device routes set <device-id> [route...]
+tsadm device attrs get <device-id>
+
+tsadm keys list [--all]
+tsadm key get <key-id>
+tsadm key create --from-file=key.json
+tsadm key delete <key-id>
+
+tsadm dns nameservers list
+tsadm dns nameservers set [addr...]
+tsadm dns preferences get
+tsadm dns preferences set --from-file=preferences.json
+tsadm dns searchpaths list
+tsadm dns searchpaths set [domain...]
+tsadm dns split get
+tsadm dns split set --from-file=split-dns.json
+tsadm dns split update --from-file=split-dns.json
+tsadm dns config get
+tsadm dns config set --from-file=dns.json
+
+tsadm users list
+tsadm user get <user-id>
+
+tsadm settings get
+tsadm settings patch --from-file=settings.json
+
+tsadm contacts get
+
+tsadm webhooks list
+tsadm webhook get <endpoint-id>
+tsadm webhook test <endpoint-id>
+tsadm webhook rotate-secret <endpoint-id>
+
+tsadm services list
+tsadm service get <service-name>
+
+tsadm posture integrations list
+tsadm posture integrations get <integration-id>
+
+tsadm logs stream get configuration|network
+tsadm logs aws-external-id get-or-create [--reusable]
+```
+
+The sections below remain the broader proposed command surface.
 
 ## Policy File
 

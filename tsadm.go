@@ -52,6 +52,60 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 			return err
 		}
 		return runDevice(ctx, api, rest[1:], stdout)
+	case "key", "keys":
+		api, err := newAPIClient(cfg, client)
+		if err != nil {
+			return err
+		}
+		return runKeys(ctx, api, rest[1:], stdout)
+	case "dns":
+		api, err := newAPIClient(cfg, client)
+		if err != nil {
+			return err
+		}
+		return runDNS(ctx, api, rest[1:], stdout)
+	case "user", "users":
+		api, err := newAPIClient(cfg, client)
+		if err != nil {
+			return err
+		}
+		return runUsers(ctx, api, rest[0], rest[1:], stdout)
+	case "settings":
+		api, err := newAPIClient(cfg, client)
+		if err != nil {
+			return err
+		}
+		return runSettings(ctx, api, rest[1:], stdout)
+	case "contact", "contacts":
+		api, err := newAPIClient(cfg, client)
+		if err != nil {
+			return err
+		}
+		return runContacts(ctx, api, rest[0], rest[1:], stdout)
+	case "webhook", "webhooks":
+		api, err := newAPIClient(cfg, client)
+		if err != nil {
+			return err
+		}
+		return runWebhooks(ctx, api, rest[0], rest[1:], stdout)
+	case "service", "services":
+		api, err := newAPIClient(cfg, client)
+		if err != nil {
+			return err
+		}
+		return runServices(ctx, api, rest[0], rest[1:], stdout)
+	case "posture":
+		api, err := newAPIClient(cfg, client)
+		if err != nil {
+			return err
+		}
+		return runPosture(ctx, api, rest[1:], stdout)
+	case "logs":
+		api, err := newAPIClient(cfg, client)
+		if err != nil {
+			return err
+		}
+		return runLogs(ctx, api, rest[1:], stdout)
 	case "help", "-h", "--help":
 		usage(stdout)
 		return nil
@@ -188,8 +242,14 @@ func (t bearerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 func usage(w io.Writer) {
 	fmt.Fprint(w, `usage:
   tsadm [flags] policy get [--json]
+  tsadm [flags] policy set [--from-file=file]
+  tsadm [flags] policy validate [--from-file=file]
+  tsadm [flags] devices list
   tsadm [flags] device get <device-id>
   tsadm [flags] devices get <device-id>
+  tsadm [flags] keys list
+  tsadm [flags] dns nameservers list
+  tsadm [flags] users list
 
 flags:
   --tailnet=<tailnet>        defaults to $TAILNET
