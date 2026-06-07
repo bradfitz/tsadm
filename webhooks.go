@@ -10,12 +10,19 @@ import (
 )
 
 func runWebhooks(ctx context.Context, api *apiClient, noun string, args []string, stdout io.Writer) error {
-	if len(args) == 1 && args[0] == "list" {
+	if len(args) >= 1 && args[0] == "list" {
+		jsonOut, rest, err := parseJSONLeaf("webhook list", args[1:])
+		if err != nil {
+			return err
+		}
+		if len(rest) != 0 {
+			return errors.New("usage: tsadm webhook list [--json]")
+		}
 		webhooks, err := api.client.Webhooks().List(ctx)
 		if err != nil {
 			return err
 		}
-		if api.json {
+		if jsonOut {
 			return writeJSON(stdout, webhooks)
 		}
 		return writeWebhookList(stdout, webhooks)
@@ -28,14 +35,18 @@ func runWebhooks(ctx context.Context, api *apiClient, noun string, args []string
 	}
 	switch args[0] {
 	case "get":
-		if len(args) != 2 {
-			return errors.New("usage: tsadm webhook get <endpoint-id>")
-		}
-		webhook, err := api.client.Webhooks().Get(ctx, args[1])
+		jsonOut, rest, err := parseJSONLeaf("webhook get", args[1:])
 		if err != nil {
 			return err
 		}
-		if api.json {
+		if len(rest) != 1 {
+			return errors.New("usage: tsadm webhook get [--json] <endpoint-id>")
+		}
+		webhook, err := api.client.Webhooks().Get(ctx, rest[0])
+		if err != nil {
+			return err
+		}
+		if jsonOut {
 			return writeJSON(stdout, webhook)
 		}
 		return writeWebhook(stdout, webhook)
@@ -48,14 +59,18 @@ func runWebhooks(ctx context.Context, api *apiClient, noun string, args []string
 		}
 		return writeOK(stdout)
 	case "rotate-secret":
-		if len(args) != 2 {
-			return errors.New("usage: tsadm webhook rotate-secret <endpoint-id>")
-		}
-		webhook, err := api.client.Webhooks().RotateSecret(ctx, args[1])
+		jsonOut, rest, err := parseJSONLeaf("webhook rotate-secret", args[1:])
 		if err != nil {
 			return err
 		}
-		if api.json {
+		if len(rest) != 1 {
+			return errors.New("usage: tsadm webhook rotate-secret [--json] <endpoint-id>")
+		}
+		webhook, err := api.client.Webhooks().RotateSecret(ctx, rest[0])
+		if err != nil {
+			return err
+		}
+		if jsonOut {
 			return writeJSON(stdout, webhook)
 		}
 		return writeWebhook(stdout, webhook)

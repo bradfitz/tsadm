@@ -33,7 +33,6 @@ Useful global flags:
 --bearer-token=<token>    Use an OAuth bearer token.
                           A value of file:<path> reads the token from a file.
 --base-url=<url>          Override API base URL; defaults to the public API.
---json                    Emit JSON instead of the default text table.
 --hujson                  Emit HUJSON where supported, currently policy files.
 --fields=<list>           Request selected API fields when supported.
 --filter=<k=v>            Add a server-side list filter; repeatable.
@@ -54,12 +53,17 @@ Output conventions:
 
 ```
 tsadm <resource> list              # concise text table by default
-tsadm <resource> list --json       # API-shaped JSON
-tsadm <resource> get ID --json
+tsadm <resource> list --json       # API-shaped JSON, where supported
+tsadm <resource> get --json ID
 ```
 
 Policy files are the exception: `policy get` preserves HUJSON by default, and
 `policy get --json` converts the policy file to JSON.
+
+Flag placement is strict. Global flags must appear before the resource name and
+apply to all commands. Leaf flags are only accepted where each leaf command
+defines them; for commands with positional operands, put `--json` before the
+operand, such as `tsadm device get --json <device-id>`.
 
 ## Implemented Commands
 
@@ -70,60 +74,60 @@ tsadm policy get [--json]
 tsadm policy set [--from-file=file] [--etag=etag]
 tsadm policy validate [--from-file=file]
 
-tsadm device list [--all]
-tsadm device get [--all] <device-id>
+tsadm device list [--all] [--json]
+tsadm device get [--all] [--json] <device-id>
 tsadm device delete <device-id>
 tsadm device authorize <device-id>
 tsadm device deauthorize <device-id>
 tsadm device rename <device-id> <name>
 tsadm device tags set <device-id> [tag...]
-tsadm device routes list <device-id>
+tsadm device routes list [--json] <device-id>
 tsadm device routes set <device-id> [route...]
-tsadm device attrs get <device-id>
+tsadm device attrs get [--json] <device-id>
 
-tsadm key list [--user-only]
-tsadm key get <key-id>
-tsadm key create --from-file=key.json
+tsadm key list [--user-only] [--json]
+tsadm key get [--json] <key-id>
+tsadm key create --from-file=key.json [--json]
 tsadm key delete <key-id>
 
-tsadm dns nameservers list
+tsadm dns nameservers list [--json]
 tsadm dns nameservers set [addr...]
-tsadm dns preferences get
+tsadm dns preferences get [--json]
 tsadm dns preferences set --from-file=preferences.json
-tsadm dns searchpaths list
+tsadm dns searchpaths list [--json]
 tsadm dns searchpaths set [domain...]
-tsadm dns split get
+tsadm dns split get [--json]
 tsadm dns split set --from-file=split-dns.json
-tsadm dns split update --from-file=split-dns.json
-tsadm dns config get
+tsadm dns split update --from-file=split-dns.json [--json]
+tsadm dns config get [--json]
 tsadm dns config set --from-file=dns.json
 
-tsadm user list
-tsadm user get <user-id>
+tsadm user list [--json]
+tsadm user get [--json] <user-id>
 tsadm user role set <user-id> owner|admin|it-admin|network-admin|billing-admin|auditor|member
 tsadm user approve <user-id>
 tsadm user suspend <user-id>
 tsadm user restore <user-id>
 tsadm user delete <user-id>
 
-tsadm settings get
+tsadm settings get [--json]
 tsadm settings patch --from-file=settings.json
 
-tsadm contact get
+tsadm contact get [--json]
 
-tsadm webhook list
-tsadm webhook get <endpoint-id>
+tsadm webhook list [--json]
+tsadm webhook get [--json] <endpoint-id>
 tsadm webhook test <endpoint-id>
-tsadm webhook rotate-secret <endpoint-id>
+tsadm webhook rotate-secret [--json] <endpoint-id>
 
-tsadm service list
-tsadm service get <service-name>
+tsadm service list [--json]
+tsadm service get [--json] <service-name>
 
-tsadm posture integrations list
-tsadm posture integrations get <integration-id>
+tsadm posture integrations list [--json]
+tsadm posture integrations get [--json] <integration-id>
 
-tsadm logs stream get configuration|network
-tsadm logs aws-external-id get-or-create [--reusable]
+tsadm logs stream get [--json] configuration|network
+tsadm logs aws-external-id get-or-create [--reusable] [--json]
 ```
 
 Singular resource names are preferred. Existing plural aliases, such as `devices list` and `users list`, continue to work.

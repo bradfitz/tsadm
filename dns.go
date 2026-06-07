@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 
@@ -21,14 +20,18 @@ func runDNS(ctx context.Context, api *apiClient, args []string, stdout io.Writer
 		}
 		switch args[1] {
 		case "list":
-			if len(args) != 2 {
-				return errors.New("usage: tsadm dns nameservers list")
+			jsonOut, rest, err := parseJSONLeaf("dns nameservers list", args[2:])
+			if err != nil {
+				return err
+			}
+			if len(rest) != 0 {
+				return errors.New("usage: tsadm dns nameservers list [--json]")
 			}
 			ns, err := api.client.DNS().Nameservers(ctx)
 			if err != nil {
 				return err
 			}
-			if api.json {
+			if jsonOut {
 				return writeJSON(stdout, ns)
 			}
 			return writeStringList(stdout, "NAMESERVER", ns)
@@ -46,17 +49,23 @@ func runDNS(ctx context.Context, api *apiClient, args []string, stdout io.Writer
 		}
 		switch args[1] {
 		case "get":
+			jsonOut, rest, err := parseJSONLeaf("dns preferences get", args[2:])
+			if err != nil {
+				return err
+			}
+			if len(rest) != 0 {
+				return errors.New("usage: tsadm dns preferences get [--json]")
+			}
 			prefs, err := api.client.DNS().Preferences(ctx)
 			if err != nil {
 				return err
 			}
-			if api.json {
+			if jsonOut {
 				return writeJSON(stdout, prefs)
 			}
 			return writeKV(stdout, [][2]string{{"MagicDNS", yesNo(prefs.MagicDNS)}})
 		case "set":
-			fs := flag.NewFlagSet("dns preferences set", flag.ContinueOnError)
-			fs.SetOutput(io.Discard)
+			fs := newLeafFlagSet("dns preferences set")
 			fromFile := fs.String("from-file", "", "read DNSPreferences JSON from path")
 			if err := fs.Parse(args[2:]); err != nil {
 				return err
@@ -81,11 +90,18 @@ func runDNS(ctx context.Context, api *apiClient, args []string, stdout io.Writer
 		}
 		switch args[1] {
 		case "list":
+			jsonOut, rest, err := parseJSONLeaf("dns searchpaths list", args[2:])
+			if err != nil {
+				return err
+			}
+			if len(rest) != 0 {
+				return errors.New("usage: tsadm dns searchpaths list [--json]")
+			}
 			paths, err := api.client.DNS().SearchPaths(ctx)
 			if err != nil {
 				return err
 			}
-			if api.json {
+			if jsonOut {
 				return writeJSON(stdout, paths)
 			}
 			return writeStringList(stdout, "SEARCH PATH", paths)
@@ -103,23 +119,30 @@ func runDNS(ctx context.Context, api *apiClient, args []string, stdout io.Writer
 		}
 		switch args[1] {
 		case "get":
+			jsonOut, rest, err := parseJSONLeaf("dns split get", args[2:])
+			if err != nil {
+				return err
+			}
+			if len(rest) != 0 {
+				return errors.New("usage: tsadm dns split get [--json]")
+			}
 			split, err := api.client.DNS().SplitDNS(ctx)
 			if err != nil {
 				return err
 			}
-			if api.json {
+			if jsonOut {
 				return writeJSON(stdout, split)
 			}
 			return writeSplitDNS(stdout, split)
 		case "set", "update":
-			fs := flag.NewFlagSet("dns split "+args[1], flag.ContinueOnError)
-			fs.SetOutput(io.Discard)
+			fs := newLeafFlagSet("dns split " + args[1])
 			fromFile := fs.String("from-file", "", "read SplitDNSRequest JSON from path")
+			jsonOut := fs.Bool("json", false, "emit JSON")
 			if err := fs.Parse(args[2:]); err != nil {
 				return err
 			}
 			if fs.NArg() != 0 || *fromFile == "" {
-				return errors.New("usage: tsadm dns split " + args[1] + " --from-file=file")
+				return errors.New("usage: tsadm dns split " + args[1] + " --from-file=file [--json]")
 			}
 			var req tsclient.SplitDNSRequest
 			if err := readJSONInput(*fromFile, &req); err != nil {
@@ -135,7 +158,7 @@ func runDNS(ctx context.Context, api *apiClient, args []string, stdout io.Writer
 			if err != nil {
 				return err
 			}
-			if api.json {
+			if *jsonOut {
 				return writeJSON(stdout, resp)
 			}
 			return writeSplitDNS(stdout, resp)
@@ -148,17 +171,23 @@ func runDNS(ctx context.Context, api *apiClient, args []string, stdout io.Writer
 		}
 		switch args[1] {
 		case "get":
+			jsonOut, rest, err := parseJSONLeaf("dns config get", args[2:])
+			if err != nil {
+				return err
+			}
+			if len(rest) != 0 {
+				return errors.New("usage: tsadm dns config get [--json]")
+			}
 			cfg, err := api.client.DNS().Configuration(ctx)
 			if err != nil {
 				return err
 			}
-			if api.json {
+			if jsonOut {
 				return writeJSON(stdout, cfg)
 			}
 			return writeDNSConfig(stdout, cfg)
 		case "set":
-			fs := flag.NewFlagSet("dns config set", flag.ContinueOnError)
-			fs.SetOutput(io.Discard)
+			fs := newLeafFlagSet("dns config set")
 			fromFile := fs.String("from-file", "", "read DNSConfiguration JSON from path")
 			if err := fs.Parse(args[2:]); err != nil {
 				return err

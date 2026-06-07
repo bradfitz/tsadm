@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 
@@ -16,17 +15,23 @@ func runSettings(ctx context.Context, api *apiClient, args []string, stdout io.W
 	}
 	switch args[0] {
 	case "get":
+		jsonOut, rest, err := parseJSONLeaf("settings get", args[1:])
+		if err != nil {
+			return err
+		}
+		if len(rest) != 0 {
+			return errors.New("usage: tsadm settings get [--json]")
+		}
 		settings, err := api.client.TailnetSettings().Get(ctx)
 		if err != nil {
 			return err
 		}
-		if api.json {
+		if jsonOut {
 			return writeJSON(stdout, settings)
 		}
 		return writeSettings(stdout, settings)
 	case "patch":
-		fs := flag.NewFlagSet("settings patch", flag.ContinueOnError)
-		fs.SetOutput(io.Discard)
+		fs := newLeafFlagSet("settings patch")
 		fromFile := fs.String("from-file", "", "read UpdateTailnetSettingsRequest JSON from path")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err

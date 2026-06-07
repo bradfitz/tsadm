@@ -18,26 +18,34 @@ func runPosture(ctx context.Context, api *apiClient, args []string, stdout io.Wr
 	}
 	switch args[1] {
 	case "list":
-		if len(args) != 2 {
-			return errors.New("usage: tsadm posture integrations list")
+		jsonOut, rest, err := parseJSONLeaf("posture integrations list", args[2:])
+		if err != nil {
+			return err
+		}
+		if len(rest) != 0 {
+			return errors.New("usage: tsadm posture integrations list [--json]")
 		}
 		integrations, err := api.client.DevicePosture().ListIntegrations(ctx)
 		if err != nil {
 			return err
 		}
-		if api.json {
+		if jsonOut {
 			return writeJSON(stdout, integrations)
 		}
 		return writePostureIntegrationList(stdout, integrations)
 	case "get":
-		if len(args) != 3 {
-			return errors.New("usage: tsadm posture integrations get <integration-id>")
-		}
-		integration, err := api.client.DevicePosture().GetIntegration(ctx, args[2])
+		jsonOut, rest, err := parseJSONLeaf("posture integrations get", args[2:])
 		if err != nil {
 			return err
 		}
-		if api.json {
+		if len(rest) != 1 {
+			return errors.New("usage: tsadm posture integrations get [--json] <integration-id>")
+		}
+		integration, err := api.client.DevicePosture().GetIntegration(ctx, rest[0])
+		if err != nil {
+			return err
+		}
+		if jsonOut {
 			return writeJSON(stdout, integration)
 		}
 		return writePostureIntegration(stdout, integration)

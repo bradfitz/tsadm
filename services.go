@@ -10,12 +10,19 @@ import (
 )
 
 func runServices(ctx context.Context, api *apiClient, noun string, args []string, stdout io.Writer) error {
-	if len(args) == 1 && args[0] == "list" {
+	if len(args) >= 1 && args[0] == "list" {
+		jsonOut, rest, err := parseJSONLeaf("service list", args[1:])
+		if err != nil {
+			return err
+		}
+		if len(rest) != 0 {
+			return errors.New("usage: tsadm service list [--json]")
+		}
 		services, err := api.client.Services().List(ctx)
 		if err != nil {
 			return err
 		}
-		if api.json {
+		if jsonOut {
 			return writeJSON(stdout, services)
 		}
 		return writeServiceList(stdout, services)
@@ -23,17 +30,24 @@ func runServices(ctx context.Context, api *apiClient, noun string, args []string
 	if noun == "services" {
 		return errors.New("usage: tsadm service list")
 	}
-	if len(args) != 2 || args[0] != "get" {
+	if len(args) == 0 || args[0] != "get" {
 		return errors.New("usage: tsadm service list|get")
 	}
-	service, err := api.client.Services().Get(ctx, args[1])
+	jsonOut, rest, err := parseJSONLeaf("service get", args[1:])
+	if err != nil {
+		return err
+	}
+	if len(rest) != 1 {
+		return errors.New("usage: tsadm service get [--json] <service-name>")
+	}
+	service, err := api.client.Services().Get(ctx, rest[0])
 	if err != nil {
 		return err
 	}
 	if service == nil {
-		return fmt.Errorf("service %q not found", args[1])
+		return fmt.Errorf("service %q not found", rest[0])
 	}
-	if api.json {
+	if jsonOut {
 		return writeJSON(stdout, service)
 	}
 	return writeService(stdout, service)

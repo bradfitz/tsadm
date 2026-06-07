@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 
@@ -16,14 +15,21 @@ func runLogs(ctx context.Context, api *apiClient, args []string, stdout io.Write
 	}
 	switch args[0] {
 	case "stream":
-		if len(args) != 3 || args[1] != "get" {
-			return errors.New("usage: tsadm logs stream get configuration|network")
+		if len(args) < 2 || args[1] != "get" {
+			return errors.New("usage: tsadm logs stream get [--json] configuration|network")
 		}
-		cfg, err := api.client.Logging().LogstreamConfiguration(ctx, tsclient.LogType(args[2]))
+		jsonOut, rest, err := parseJSONLeaf("logs stream get", args[2:])
 		if err != nil {
 			return err
 		}
-		if api.json {
+		if len(rest) != 1 {
+			return errors.New("usage: tsadm logs stream get [--json] configuration|network")
+		}
+		cfg, err := api.client.Logging().LogstreamConfiguration(ctx, tsclient.LogType(rest[0]))
+		if err != nil {
+			return err
+		}
+		if jsonOut {
 			return writeJSON(stdout, cfg)
 		}
 		return writeLogstreamConfig(stdout, cfg)
@@ -31,20 +37,20 @@ func runLogs(ctx context.Context, api *apiClient, args []string, stdout io.Write
 		if len(args) < 2 || args[1] != "get-or-create" {
 			return errors.New("usage: tsadm logs aws-external-id get-or-create [--reusable]")
 		}
-		fs := flag.NewFlagSet("logs aws-external-id get-or-create", flag.ContinueOnError)
-		fs.SetOutput(io.Discard)
+		fs := newLeafFlagSet("logs aws-external-id get-or-create")
 		reusable := fs.Bool("reusable", false, "create a reusable external ID")
+		jsonOut := fs.Bool("json", false, "emit JSON")
 		if err := fs.Parse(args[2:]); err != nil {
 			return err
 		}
 		if fs.NArg() != 0 {
-			return errors.New("usage: tsadm logs aws-external-id get-or-create [--reusable]")
+			return errors.New("usage: tsadm logs aws-external-id get-or-create [--reusable] [--json]")
 		}
 		id, err := api.client.Logging().CreateOrGetAwsExternalId(ctx, *reusable)
 		if err != nil {
 			return err
 		}
-		if api.json {
+		if *jsonOut {
 			return writeJSON(stdout, id)
 		}
 		return writeAWSExternalID(stdout, id)

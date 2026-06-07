@@ -11,12 +11,19 @@ import (
 )
 
 func runUsers(ctx context.Context, api *apiClient, noun string, args []string, stdout io.Writer) error {
-	if len(args) == 1 && args[0] == "list" {
+	if len(args) >= 1 && args[0] == "list" {
+		jsonOut, rest, err := parseJSONLeaf("user list", args[1:])
+		if err != nil {
+			return err
+		}
+		if len(rest) != 0 {
+			return errors.New("usage: tsadm user list [--json]")
+		}
 		users, err := api.client.Users().List(ctx, nil, nil)
 		if err != nil {
 			return err
 		}
-		if api.json {
+		if jsonOut {
 			return writeJSON(stdout, users)
 		}
 		return writeUserList(stdout, users)
@@ -29,17 +36,21 @@ func runUsers(ctx context.Context, api *apiClient, noun string, args []string, s
 	}
 	switch args[0] {
 	case "get":
-		if len(args) != 2 {
-			return errors.New("usage: tsadm user get <user-id>")
+		jsonOut, rest, err := parseJSONLeaf("user get", args[1:])
+		if err != nil {
+			return err
 		}
-		user, err := api.client.Users().Get(ctx, args[1])
+		if len(rest) != 1 {
+			return errors.New("usage: tsadm user get [--json] <user-id>")
+		}
+		user, err := api.client.Users().Get(ctx, rest[0])
 		if err != nil {
 			return err
 		}
 		if user == nil {
-			return fmt.Errorf("user %q not found", args[1])
+			return fmt.Errorf("user %q not found", rest[0])
 		}
-		if api.json {
+		if jsonOut {
 			return writeJSON(stdout, user)
 		}
 		return writeUser(stdout, user)

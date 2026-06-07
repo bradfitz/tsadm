@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"sort"
@@ -13,18 +12,18 @@ import (
 
 func runDevice(ctx context.Context, api *apiClient, args []string, stdout io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: tsadm devices list|get|delete|authorize|deauthorize|rename|tags|routes|attrs")
+		return errors.New("usage: tsadm device list|get|delete|authorize|deauthorize|rename|tags|routes|attrs")
 	}
 	switch args[0] {
 	case "list":
-		fs := flag.NewFlagSet("devices list", flag.ContinueOnError)
-		fs.SetOutput(io.Discard)
+		fs := newLeafFlagSet("device list")
 		all := fs.Bool("all", false, "include all device fields")
+		jsonOut := fs.Bool("json", false, "emit JSON")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
 		if fs.NArg() != 0 {
-			return errors.New("usage: tsadm devices list [--all]")
+			return errors.New("usage: tsadm device list [--all] [--json]")
 		}
 		var devices []tsclient.Device
 		var err error
@@ -36,19 +35,19 @@ func runDevice(ctx context.Context, api *apiClient, args []string, stdout io.Wri
 		if err != nil {
 			return err
 		}
-		if api.json {
+		if *jsonOut {
 			return writeJSON(stdout, devices)
 		}
 		return writeDeviceList(stdout, devices)
 	case "get":
-		fs := flag.NewFlagSet("device get", flag.ContinueOnError)
-		fs.SetOutput(io.Discard)
+		fs := newLeafFlagSet("device get")
 		all := fs.Bool("all", false, "include all device fields")
+		jsonOut := fs.Bool("json", false, "emit JSON")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
 		if fs.NArg() != 1 {
-			return errors.New("usage: tsadm device get [--all] <device-id>")
+			return errors.New("usage: tsadm device get [--all] [--json] <device-id>")
 		}
 		var dev *tsclient.Device
 		var err error
@@ -60,7 +59,7 @@ func runDevice(ctx context.Context, api *apiClient, args []string, stdout io.Wri
 		if err != nil {
 			return err
 		}
-		if api.json {
+		if *jsonOut {
 			return writeJSON(stdout, dev)
 		}
 		return writeDevice(stdout, dev)
@@ -110,14 +109,18 @@ func runDevice(ctx context.Context, api *apiClient, args []string, stdout io.Wri
 		}
 		switch args[1] {
 		case "list":
-			if len(args) != 3 {
-				return errors.New("usage: tsadm device routes list <device-id>")
-			}
-			routes, err := api.client.Devices().SubnetRoutes(ctx, args[2])
+			jsonOut, rest, err := parseJSONLeaf("device routes list", args[2:])
 			if err != nil {
 				return err
 			}
-			if api.json {
+			if len(rest) != 1 {
+				return errors.New("usage: tsadm device routes list [--json] <device-id>")
+			}
+			routes, err := api.client.Devices().SubnetRoutes(ctx, rest[0])
+			if err != nil {
+				return err
+			}
+			if jsonOut {
 				return writeJSON(stdout, routes)
 			}
 			return writeDeviceRoutes(stdout, routes)
@@ -130,14 +133,21 @@ func runDevice(ctx context.Context, api *apiClient, args []string, stdout io.Wri
 			return fmt.Errorf("unknown device routes command %q", args[1])
 		}
 	case "attrs":
-		if len(args) != 3 || args[1] != "get" {
-			return errors.New("usage: tsadm device attrs get <device-id>")
+		if len(args) < 3 || args[1] != "get" {
+			return errors.New("usage: tsadm device attrs get [--json] <device-id>")
 		}
-		attrs, err := api.client.Devices().GetPostureAttributes(ctx, args[2])
+		jsonOut, rest, err := parseJSONLeaf("device attrs get", args[2:])
 		if err != nil {
 			return err
 		}
-		if api.json {
+		if len(rest) != 1 {
+			return errors.New("usage: tsadm device attrs get [--json] <device-id>")
+		}
+		attrs, err := api.client.Devices().GetPostureAttributes(ctx, rest[0])
+		if err != nil {
+			return err
+		}
+		if jsonOut {
 			return writeJSON(stdout, attrs)
 		}
 		return writeDevicePostureAttrs(stdout, attrs)

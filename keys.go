@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 
@@ -12,48 +11,52 @@ import (
 
 func runKeys(ctx context.Context, api *apiClient, args []string, stdout io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: tsadm keys list|get|create|delete")
+		return errors.New("usage: tsadm key list|get|create|delete")
 	}
 	switch args[0] {
 	case "list":
-		fs := flag.NewFlagSet("keys list", flag.ContinueOnError)
-		fs.SetOutput(io.Discard)
+		fs := newLeafFlagSet("key list")
 		userOnly := fs.Bool("user-only", false, "only list keys owned by the authenticating user")
+		jsonOut := fs.Bool("json", false, "emit JSON")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
 		if fs.NArg() != 0 {
-			return errors.New("usage: tsadm keys list [--user-only]")
+			return errors.New("usage: tsadm key list [--user-only] [--json]")
 		}
 		keys, err := api.client.Keys().List(ctx, !*userOnly)
 		if err != nil {
 			return err
 		}
-		if api.json {
+		if *jsonOut {
 			return writeJSON(stdout, keys)
 		}
 		return writeKeyList(stdout, keys)
 	case "get":
-		if len(args) != 2 {
-			return errors.New("usage: tsadm key get <key-id>")
-		}
-		key, err := api.client.Keys().Get(ctx, args[1])
+		jsonOut, rest, err := parseJSONLeaf("key get", args[1:])
 		if err != nil {
 			return err
 		}
-		if api.json {
+		if len(rest) != 1 {
+			return errors.New("usage: tsadm key get [--json] <key-id>")
+		}
+		key, err := api.client.Keys().Get(ctx, rest[0])
+		if err != nil {
+			return err
+		}
+		if jsonOut {
 			return writeJSON(stdout, key)
 		}
 		return writeKey(stdout, key)
 	case "create":
-		fs := flag.NewFlagSet("key create", flag.ContinueOnError)
-		fs.SetOutput(io.Discard)
+		fs := newLeafFlagSet("key create")
 		fromFile := fs.String("from-file", "", "read CreateKeyRequest JSON from path")
+		jsonOut := fs.Bool("json", false, "emit JSON")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
 		if fs.NArg() != 0 || *fromFile == "" {
-			return errors.New("usage: tsadm key create --from-file=file")
+			return errors.New("usage: tsadm key create --from-file=file [--json]")
 		}
 		var req tsclient.CreateKeyRequest
 		if err := readJSONInput(*fromFile, &req); err != nil {
@@ -63,7 +66,7 @@ func runKeys(ctx context.Context, api *apiClient, args []string, stdout io.Write
 		if err != nil {
 			return err
 		}
-		if api.json {
+		if *jsonOut {
 			return writeJSON(stdout, key)
 		}
 		return writeKey(stdout, key)

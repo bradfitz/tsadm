@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 
@@ -18,8 +17,7 @@ func runPolicy(ctx context.Context, api *apiClient, args []string, stdout io.Wri
 	}
 	switch args[0] {
 	case "get":
-		fs := flag.NewFlagSet("policy get", flag.ContinueOnError)
-		fs.SetOutput(io.Discard)
+		fs := newLeafFlagSet("policy get")
 		asJSON := fs.Bool("json", false, "convert HUJSON policy to JSON")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
@@ -32,7 +30,7 @@ func runPolicy(ctx context.Context, api *apiClient, args []string, stdout io.Wri
 			return err
 		}
 		body := []byte(acl.HuJSON)
-		if *asJSON || api.json {
+		if *asJSON {
 			body, err = hujson.Standardize(body)
 			if err != nil {
 				return fmt.Errorf("convert policy HUJSON to JSON: %w", err)
@@ -46,8 +44,7 @@ func runPolicy(ctx context.Context, api *apiClient, args []string, stdout io.Wri
 		_, err = stdout.Write(body)
 		return err
 	case "set":
-		fs := flag.NewFlagSet("policy set", flag.ContinueOnError)
-		fs.SetOutput(io.Discard)
+		fs := newLeafFlagSet("policy set")
 		fromFile := fs.String("from-file", "", "read policy file from path; - or empty reads stdin")
 		etag := fs.String("etag", "", "optional policy ETag for If-Match")
 		if err := fs.Parse(args[1:]); err != nil {
@@ -65,8 +62,7 @@ func runPolicy(ctx context.Context, api *apiClient, args []string, stdout io.Wri
 		}
 		return writeOK(stdout)
 	case "validate":
-		fs := flag.NewFlagSet("policy validate", flag.ContinueOnError)
-		fs.SetOutput(io.Discard)
+		fs := newLeafFlagSet("policy validate")
 		fromFile := fs.String("from-file", "", "read policy file from path; - or empty reads stdin")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err

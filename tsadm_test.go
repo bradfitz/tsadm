@@ -138,7 +138,7 @@ func TestDeviceGet(t *testing.T) {
 	err := run(context.Background(), []string{
 		"--base-url=" + ts.URL,
 		"--api-key=tskey-api-test",
-		"devices", "get", "n123", "--json",
+		"device", "get", "--json", "n123",
 	}, &out, &errOut, emptyEnv, ts.Client())
 	if err != nil {
 		t.Fatal(err)
@@ -180,6 +180,52 @@ func TestDeviceGet(t *testing.T) {
 `
 	if out.String() != want {
 		t.Fatalf("out = %q", out.String())
+	}
+}
+
+func TestJSONFlagPlacement(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"id":"n123"}` + "\n"))
+	}))
+	defer ts.Close()
+
+	for _, tt := range []struct {
+		name string
+		args []string
+	}{
+		{
+			name: "json is not global",
+			args: []string{
+				"--base-url=" + ts.URL,
+				"--api-key=tskey-api-test",
+				"--json",
+				"device", "get", "n123",
+			},
+		},
+		{
+			name: "json is not trailing",
+			args: []string{
+				"--base-url=" + ts.URL,
+				"--api-key=tskey-api-test",
+				"device", "get", "n123", "--json",
+			},
+		},
+		{
+			name: "global flag is not leaf flag",
+			args: []string{
+				"--base-url=" + ts.URL,
+				"--api-key=tskey-api-test",
+				"device", "list", "--tailnet=example.com",
+			},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var out, errOut bytes.Buffer
+			err := run(context.Background(), tt.args, &out, &errOut, emptyEnv, ts.Client())
+			if err == nil {
+				t.Fatalf("expected error, got output %q", out.String())
+			}
+		})
 	}
 }
 

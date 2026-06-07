@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -10,6 +11,21 @@ import (
 	"text/tabwriter"
 	"time"
 )
+
+func newLeafFlagSet(name string) *flag.FlagSet {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	return fs
+}
+
+func parseJSONLeaf(name string, args []string) (bool, []string, error) {
+	fs := newLeafFlagSet(name)
+	jsonOut := fs.Bool("json", false, "emit JSON")
+	if err := fs.Parse(args); err != nil {
+		return false, nil, err
+	}
+	return *jsonOut, fs.Args(), nil
+}
 
 func writeJSON(w io.Writer, v any) error {
 	body, err := json.MarshalIndent(v, "", "  ")

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 
@@ -10,12 +11,19 @@ import (
 
 func runContacts(ctx context.Context, api *apiClient, noun string, args []string, stdout io.Writer) error {
 	switch {
-	case len(args) == 1 && args[0] == "get":
+	case len(args) >= 1 && args[0] == "get":
+		jsonOut, rest, err := parseJSONLeaf("contact get", args[1:])
+		if err != nil {
+			return err
+		}
+		if len(rest) != 0 {
+			return errors.New("usage: tsadm contact get [--json]")
+		}
 		contacts, err := api.client.Contacts().Get(ctx)
 		if err != nil {
 			return err
 		}
-		if api.json {
+		if jsonOut {
 			return writeJSON(stdout, contacts)
 		}
 		return writeContacts(stdout, contacts)
