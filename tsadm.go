@@ -1,0 +1,200 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+
+	tsclient "tailscale.com/client/tailscale/v2"
+)
+
+const defaultBaseURL = "https://api.tailscale.com"
+
+type config struct {
+	tailnet     string
+	apiKey      string
+	bearerToken string
+	baseURL     string
+}
+
+func main() {
+	if err := run(context.Background(), os.Args[1:], os.Stdout, os.Stderr, os.LookupEnv, http.DefaultClient); err != nil {
+		fmt.Fprintf(os.Stderr, "tsadm: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv func(string) (string, bool), client *http.Client) error {
+	cfg, rest, err := parseGlobalFlags(args, getenv)
+	if err != nil {
+		return err
+	}
+	if len(rest) == 0 {
+		usage(stderr)
+		return errors.New("missing command")
+	}
+	switch rest[0] {
+	case "policy":
+		api, err := newAPIClient(cfg, client)
+		if err != nil {
+			return err
+		}
+		return runPolicy(ctx, api, rest[1:], stdout)
+	case "device", "devices":
+		api, err := newAPIClient(cfg, client)
+		if err != nil {
+			return err
+		}
+		return runDevice(ctx, api, rest[1:], stdout)
+	case "help", "-h", "--help":
+		usage(stdout)
+		return nil
+	default:
+		usage(stderr)
+		return fmt.Errorf("unknown command %q", rest[0])
+	}
+}
+
+func parseGlobalFlags(args []string, getenv func(string) (string, bool)) (config, []string, error) {
+	var cfg config
+	cfg.tailnet = envFirst(getenv, "TAILNET")
+	cfg.apiKey = envFirst(getenv, "TAILSCALE_API_KEY", "TSADM_API_KEY")
+	cfg.bearerToken = envFirst(getenv, "TAILSCALE_ACCESS_TOKEN", "TSADM_BEARER_TOKEN")
+	cfg.baseURL = defaultBaseURL
+
+	fs := flag.NewFlagSet("tsadm", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	fs.StringVar(&cfg.tailnet, "tailnet", cfg.tailnet, "tailnet name or ID")
+	fs.StringVar(&cfg.apiKey, "api-key", cfg.apiKey, "Tailscale API key")
+	fs.StringVar(&cfg.bearerToken, "bearer-token", cfg.bearerToken, "OAuth bearer token")
+	fs.StringVar(&cfg.baseURL, "base-url", cfg.baseURL, "Tailscale API base URL")
+	if err := fs.Parse(args); err != nil {
+		return cfg, nil, err
+	}
+	cfg.baseURL = strings.TrimRight(cfg.baseURL, "/")
+	var err error
+	if cfg.apiKey, err = resolveSecretValue(cfg.apiKey); err != nil {
+		return cfg, nil, fmt.Errorf("api key: %w", err)
+	}
+	if cfg.bearerToken, err = resolveSecretValue(cfg.bearerToken); err != nil {
+		return cfg, nil, fmt.Errorf("bearer token: %w", err)
+	}
+	return cfg, fs.Args(), nil
+}
+
+func envFirst(getenv func(string) (string, bool), names ...string) string {
+	for _, name := range names {
+		if v, ok := getenv(name); ok && v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func resolveSecretValue(v string) (string, error) {
+	path, ok := strings.CutPrefix(v, "file:")
+	if !ok {
+		return v, nil
+	}
+	if path == "" {
+		return "", errors.New("empty file path")
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(b)), nil
+}
+
+type apiClient struct {
+	client *tsclient.Client
+}
+
+func newAPIClient(cfg config, httpClient *http.Client) (*apiClient, error) {
+	if cfg.baseURL == "" {
+		return nil, errors.New("missing API base URL")
+	}
+	if cfg.apiKey == "" && cfg.bearerToken == "" {
+		return nil, errors.New("missing credentials; set --api-key, --bearer-token, $TAILSCALE_API_KEY, or $TAILSCALE_ACCESS_TOKEN")
+	}
+	baseURL, err := parseClientBaseURL(cfg.baseURL)
+	if err != nil {
+		return nil, err
+	}
+	client := &tsclient.Client{
+		BaseURL:   baseURL,
+		UserAgent: "tsadm",
+		APIKey:    cfg.apiKey,
+		Tailnet:   cfg.tailnet,
+		HTTP:      httpClient,
+	}
+	if cfg.bearerToken != "" {
+		client.Auth = bearerAuth{token: cfg.bearerToken}
+	}
+	return &apiClient{client: client}, nil
+}
+
+func parseClientBaseURL(raw string) (*url.URL, error) {
+	u, err := url.Parse(strings.TrimRight(raw, "/"))
+	if err != nil {
+		return nil, err
+	}
+	if u.Scheme == "" || u.Host == "" {
+		return nil, fmt.Errorf("invalid base URL %q", raw)
+	}
+	if u.Path == "/api/v2" {
+		u.Path = ""
+	}
+	return u, nil
+}
+
+type bearerAuth struct {
+	token string
+}
+
+func (a bearerAuth) HTTPClient(orig *http.Client, _ string) *http.Client {
+	if orig == nil {
+		orig = http.DefaultClient
+	}
+	cp := *orig
+	cp.Transport = bearerTransport{
+		token: a.token,
+		base:  orig.Transport,
+	}
+	return &cp
+}
+
+type bearerTransport struct {
+	token string
+	base  http.RoundTripper
+}
+
+func (t bearerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	req = req.Clone(req.Context())
+	req.Header.Set("Authorization", "Bearer "+t.token)
+	base := t.base
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	return base.RoundTrip(req)
+}
+
+func usage(w io.Writer) {
+	fmt.Fprint(w, `usage:
+  tsadm [flags] policy get [--json]
+  tsadm [flags] device get <device-id>
+  tsadm [flags] devices get <device-id>
+
+flags:
+  --tailnet=<tailnet>        defaults to $TAILNET
+  --api-key=<key>            defaults to $TAILSCALE_API_KEY; file:<path> reads from a file
+  --bearer-token=<token>     defaults to $TAILSCALE_ACCESS_TOKEN; file:<path> reads from a file
+  --base-url=<url>           defaults to https://api.tailscale.com
+`)
+}
