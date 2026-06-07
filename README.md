@@ -1,0 +1,275 @@
+# tsadm
+
+`tsadm` is a proposed CLI tool for the Tailscale API:
+
+https://tailscale.com/api
+
+The goal is to provide a stable, scriptable command line shape for the public
+Tailscale API while preserving the API's resource model. The command list below
+is a proposal, not an implementation checklist of completed commands.
+
+## Configuration
+
+The tailnet defaults to `$TAILNET` and can be a tailnet ID such as `T1234`, a
+tailnet name such as `foo.bar.ts.net` or `foo.github`, or `-` for the tailnet
+associated with the authenticated account when the API supports it.
+
+```
+tsadm --tailnet=X policy get
+```
+
+Authentication should use an API access token or OAuth access token accepted by
+the Tailscale API. Proposed lookup order:
+
+1. `--api-key` or `--bearer-token`
+2. `$TAILSCALE_API_KEY` or `$TAILSCALE_ACCESS_TOKEN`
+3. platform keychain entry for `tsadm`
+
+Useful global flags:
+
+```
+--tailnet=<tailnet>       Tailnet to operate on; defaults to $TAILNET.
+--api-key=<key>           Use an API key with HTTP Basic authentication.
+--bearer-token=<token>    Use an OAuth bearer token.
+--base-url=<url>          Override API base URL; defaults to the public API.
+--json                    Emit JSON.
+--hujson                  Emit HUJSON where supported, currently policy files.
+--fields=<list>           Request selected API fields when supported.
+--filter=<k=v>            Add a server-side list filter; repeatable.
+--from-file=<path>        Read request body or resource spec from a file.
+--yes                     Skip confirmation for destructive operations.
+```
+
+Input conventions:
+
+```
+tsadm <resource> set --from-file=file.json
+tsadm <resource> set < file.json
+tsadm <resource> patch --from-file=patch.json
+tsadm <resource> patch key=value key2=value2
+```
+
+Output conventions:
+
+```
+tsadm <resource> list              # human table by default
+tsadm <resource> list --json       # raw API-shaped JSON
+tsadm <resource> get ID --json
+```
+
+## Policy File
+
+The Tailscale API exposes the policy file at `/tailnet/{tailnet}/acl`.
+
+```
+tsadm policy get
+tsadm policy get --json | jq .
+tsadm policy set < policy.hujson
+tsadm policy set --from-file=policy.hujson
+tsadm policy validate < policy.hujson
+tsadm policy validate --from-file=policy.hujson
+tsadm policy preview --src=<user-or-tag> --dst=<host:port>
+tsadm policy preview --from-file=request.json
+```
+
+`policy get` should preserve HUJSON by default. `--json` converts HUJSON to JSON.
+
+## Devices
+
+Device list operations are tailnet-scoped. Device mutation operations use the
+stable device ID returned by the API.
+
+```
+tsadm devices list
+tsadm devices list --fields=id,name,hostname,tags
+tsadm devices list --filter=isEphemeral=true --filter=tags=tag:prod
+tsadm devices attrs patch --from-file=attrs.json
+
+tsadm device get <device-id>
+tsadm device delete <device-id>
+tsadm device expire-key <device-id>
+tsadm device authorize <device-id>
+tsadm device deauthorize <device-id>
+tsadm device rename <device-id> <name>
+tsadm device reset-name <device-id>
+tsadm device tags set <device-id> tag:foo tag:bar
+tsadm device key set <device-id> --key-expiry-disabled=true
+tsadm device ip set <device-id> <ipv4>
+
+tsadm device routes list <device-id>
+tsadm device routes set <device-id> 10.0.0.0/16 192.168.1.0/24
+tsadm device routes set <device-id> --from-file=routes.json
+
+tsadm device attrs get <device-id>
+tsadm device attrs set <device-id> custom:asset-tag value
+tsadm device attrs set <device-id> custom:asset-tag value --expiry=2026-12-31T00:00:00Z
+tsadm device attrs delete <device-id> custom:asset-tag
+```
+
+## Auth Keys And Trust Credentials
+
+The API's keys resource covers auth keys and trust credentials.
+
+```
+tsadm keys list
+tsadm key create --from-file=key.json
+tsadm key create --ephemeral --reusable --preauthorized --tag=tag:ci
+tsadm key get <key-id>
+tsadm key set <key-id> --from-file=key.json
+tsadm key delete <key-id>
+```
+
+## DNS
+
+DNS commands mirror the API's nameserver, preference, search path, split DNS,
+and whole-configuration endpoints.
+
+```
+tsadm dns nameservers list
+tsadm dns nameservers set 1.1.1.1 8.8.8.8
+tsadm dns nameservers set --from-file=nameservers.json
+
+tsadm dns preferences get
+tsadm dns preferences set --magic-dns=true
+tsadm dns preferences set --from-file=preferences.json
+
+tsadm dns searchpaths list
+tsadm dns searchpaths set corp.example.com svc.example.com
+tsadm dns searchpaths set --from-file=searchpaths.json
+
+tsadm dns split get
+tsadm dns split set --from-file=split-dns.json
+tsadm dns split patch --domain=corp.example.com --nameserver=10.0.0.53
+tsadm dns split delete-domain corp.example.com
+
+tsadm dns config get
+tsadm dns config set --from-file=dns.json
+```
+
+## Users
+
+```
+tsadm users list
+tsadm user get <user-id>
+tsadm user role set <user-id> owner|admin|it-admin|network-admin|billing-admin|auditor|member
+tsadm user approve <user-id>
+tsadm user suspend <user-id>
+tsadm user restore <user-id>
+tsadm user delete <user-id>
+```
+
+## User Invites
+
+```
+tsadm user-invites list
+tsadm user-invite create --email=user@example.com --role=member
+tsadm user-invite create --from-file=invite.json
+tsadm user-invite get <invite-id>
+tsadm user-invite resend <invite-id>
+tsadm user-invite delete <invite-id>
+```
+
+## Device Invites
+
+```
+tsadm device invites list <device-id>
+tsadm device invite create <device-id> --email=user@example.com
+tsadm device invite create <device-id> --from-file=invite.json
+tsadm device-invite get <invite-id>
+tsadm device-invite resend <invite-id>
+tsadm device-invite delete <invite-id>
+tsadm device-invite accept --from-file=invite.json
+```
+
+## Logging
+
+```
+tsadm logs configuration list
+tsadm logs network list
+
+tsadm logs stream status configuration|network
+tsadm logs stream get configuration|network
+tsadm logs stream set configuration|network --from-file=stream.json
+tsadm logs stream disable configuration|network
+
+tsadm logs aws-external-id get-or-create
+tsadm logs aws-external-id validate <id> --role-arn=<arn>
+tsadm logs aws-external-id validate <id> --from-file=request.json
+```
+
+## Device Posture Integrations
+
+```
+tsadm posture integrations list
+tsadm posture integration create --from-file=integration.json
+tsadm posture integration get <integration-id>
+tsadm posture integration patch <integration-id> --from-file=patch.json
+tsadm posture integration delete <integration-id>
+```
+
+Custom device posture attributes are under the `device attrs` and
+`devices attrs` commands.
+
+## Contacts
+
+Contact types are the API's contact preference types: `account`, `support`,
+and `security`.
+
+```
+tsadm contacts get
+tsadm contact set <contact-type> --email=user@example.com
+tsadm contact set <contact-type> --from-file=contact.json
+tsadm contact resend-verification <contact-type>
+```
+
+## Webhooks
+
+```
+tsadm webhooks list
+tsadm webhook create --url=https://example.com/hook --subscription=nodeCreated
+tsadm webhook create --from-file=webhook.json
+tsadm webhook get <endpoint-id>
+tsadm webhook patch <endpoint-id> --from-file=patch.json
+tsadm webhook delete <endpoint-id>
+tsadm webhook test <endpoint-id>
+tsadm webhook rotate-secret <endpoint-id>
+```
+
+## Tailnet Settings
+
+```
+tsadm settings get
+tsadm settings patch --devices-approval-on=true
+tsadm settings patch --users-approval-on=true
+tsadm settings patch --acls-externally-managed-on=true --acls-external-link=https://example.com/policy
+tsadm settings patch --from-file=settings.json
+```
+
+## Services
+
+Tailscale Services are tailnet-scoped resources named like `svc:example`.
+
+```
+tsadm services list
+tsadm service get <service-name>
+tsadm service set <service-name> --from-file=service.json
+tsadm service delete <service-name>
+
+tsadm service devices list <service-name>
+tsadm service device approval get <service-name> <device-id>
+tsadm service device approval set <service-name> <device-id> --approved=true
+```
+
+## Raw Escape Hatch
+
+For endpoints that are new or not yet wrapped by a first-class command:
+
+```
+tsadm api get /tailnet/{tailnet}/devices
+tsadm api post /tailnet/{tailnet}/acl/validate --from-file=policy.hujson
+tsadm api patch /tailnet/{tailnet}/settings --from-file=settings.json
+tsadm api delete /device/{deviceId}
+```
+
+`{tailnet}` should be expanded from `--tailnet` or `$TAILNET`. Other path
+parameters must be supplied literally or with `--param name=value`.
