@@ -18,14 +18,14 @@ func runKeys(ctx context.Context, api *apiClient, args []string, stdout io.Write
 	case "list":
 		fs := flag.NewFlagSet("keys list", flag.ContinueOnError)
 		fs.SetOutput(io.Discard)
-		all := fs.Bool("all", false, "include expired and revoked keys")
+		userOnly := fs.Bool("user-only", false, "only list keys owned by the authenticating user")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
 		if fs.NArg() != 0 {
-			return errors.New("usage: tsadm keys list [--all]")
+			return errors.New("usage: tsadm keys list [--user-only]")
 		}
-		keys, err := api.client.Keys().List(ctx, *all)
+		keys, err := api.client.Keys().List(ctx, !*userOnly)
 		if err != nil {
 			return err
 		}

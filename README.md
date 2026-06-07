@@ -81,7 +81,7 @@ tsadm device routes list <device-id>
 tsadm device routes set <device-id> [route...]
 tsadm device attrs get <device-id>
 
-tsadm keys list [--all]
+tsadm keys list [--user-only]
 tsadm key get <key-id>
 tsadm key create --from-file=key.json
 tsadm key delete <key-id>
@@ -178,6 +178,7 @@ The API's keys resource covers auth keys and trust credentials.
 
 ```
 tsadm keys list
+tsadm keys list --user-only
 tsadm key create --from-file=key.json
 tsadm key create --ephemeral --reusable --preauthorized --tag=tag:ci
 tsadm key get <key-id>

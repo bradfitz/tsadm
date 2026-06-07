@@ -406,7 +406,8 @@ func TestKeyCommands(t *testing.T) {
 	defer ts.Close()
 
 	cmds := [][]string{
-		{"keys", "list", "--all"},
+		{"keys", "list"},
+		{"keys", "list", "--user-only"},
 		{"key", "get", "k1"},
 		{"key", "create", "--from-file=" + keyFile},
 		{"key", "delete", "k1"},
@@ -417,6 +418,7 @@ func TestKeyCommands(t *testing.T) {
 
 	want := []requestRecord{
 		{method: "GET", path: "/api/v2/tailnet/example.com/keys", query: "all=true"},
+		{method: "GET", path: "/api/v2/tailnet/example.com/keys"},
 		{method: "GET", path: "/api/v2/tailnet/example.com/keys/k1"},
 		{method: "POST", path: "/api/v2/tailnet/example.com/keys", body: `{"capabilities":{"devices":{"create":{"reusable":false,"ephemeral":false,"tags":null,"preauthorized":false}}},"expirySeconds":3600,"description":"test"}`},
 		{method: "DELETE", path: "/api/v2/tailnet/example.com/keys/k1"},
