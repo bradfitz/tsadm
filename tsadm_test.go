@@ -572,6 +572,40 @@ func TestSingularReadAndActionCommands(t *testing.T) {
 	}
 }
 
+func TestUserLifecycleCommands(t *testing.T) {
+	var got []requestRecord
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, readRequestRecord(t, r))
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer ts.Close()
+
+	cmds := [][]string{
+		{"user", "role", "set", "u1", "admin"},
+		{"user", "approve", "u1"},
+		{"user", "suspend", "u1"},
+		{"user", "restore", "u1"},
+		{"user", "delete", "u1"},
+	}
+	for _, cmd := range cmds {
+		out := runTestCommand(t, ts, cmd...)
+		if out != "ok\n" {
+			t.Fatalf("%v output = %q", cmd, out)
+		}
+	}
+
+	want := []requestRecord{
+		{method: "POST", path: "/api/v2/users/u1/role", body: `{"role":"admin"}`},
+		{method: "POST", path: "/api/v2/users/u1/approve"},
+		{method: "POST", path: "/api/v2/users/u1/suspend"},
+		{method: "POST", path: "/api/v2/users/u1/restore"},
+		{method: "POST", path: "/api/v2/users/u1/delete"},
+	}
+	if !equalRecords(got, want) {
+		t.Fatalf("requests = %#v", got)
+	}
+}
+
 type requestRecord struct {
 	method string
 	path   string

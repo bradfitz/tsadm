@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -191,6 +193,9 @@ func resolveSecretValue(v string) (string, error) {
 type apiClient struct {
 	client *tsclient.Client
 	json   bool
+	base   *url.URL
+	http   *http.Client
+	cfg    config
 }
 
 func newAPIClient(cfg config, httpClient *http.Client) (*apiClient, error) {
@@ -214,7 +219,66 @@ func newAPIClient(cfg config, httpClient *http.Client) (*apiClient, error) {
 	if cfg.bearerToken != "" {
 		client.Auth = bearerAuth{token: cfg.bearerToken}
 	}
-	return &apiClient{client: client, json: cfg.json}, nil
+	if httpClient == nil {
+		httpClient = http.DefaultClient
+	}
+	return &apiClient{client: client, json: cfg.json, base: baseURL, http: httpClient, cfg: cfg}, nil
+}
+
+func (api *apiClient) doJSON(ctx context.Context, method string, path []string, body any, out any) error {
+	u := *api.base
+	parts := append([]string{"api", "v2"}, path...)
+	u = *u.JoinPath(parts...)
+
+	var bodyReader io.Reader
+	if body != nil {
+		bodyBytes, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		bodyReader = bytes.NewReader(bodyBytes)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), bodyReader)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("User-Agent", "tsadm")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	req.Header.Set("Accept", "application/json")
+	if api.cfg.bearerToken != "" {
+		req.Header.Set("Authorization", "Bearer "+api.cfg.bearerToken)
+	} else {
+		req.SetBasicAuth(api.cfg.apiKey, "")
+	}
+
+	res, err := api.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	resBody, err := io.ReadAll(res.Body)
+	if err != nil {
+		return err
+	}
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		var apiErr struct {
+			Message string `json:"message"`
+		}
+		if err := json.Unmarshal(resBody, &apiErr); err == nil && apiErr.Message != "" {
+			return errors.New(apiErr.Message)
+		}
+		msg := strings.TrimSpace(string(resBody))
+		if msg == "" {
+			msg = res.Status
+		}
+		return fmt.Errorf("%s %s: %s", method, u.Path, msg)
+	}
+	if out == nil || len(resBody) == 0 {
+		return nil
+	}
+	return json.Unmarshal(resBody, out)
 }
 
 func parseClientBaseURL(raw string) (*url.URL, error) {

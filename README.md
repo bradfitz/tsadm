@@ -100,6 +100,11 @@ tsadm dns config set --from-file=dns.json
 
 tsadm users list
 tsadm user get <user-id>
+tsadm user role set <user-id> owner|admin|it-admin|network-admin|billing-admin|auditor|member
+tsadm user approve <user-id>
+tsadm user suspend <user-id>
+tsadm user restore <user-id>
+tsadm user delete <user-id>
 
 tsadm settings get
 tsadm settings patch --from-file=settings.json
