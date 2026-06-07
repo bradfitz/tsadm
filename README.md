@@ -70,7 +70,7 @@ tsadm policy get [--json]
 tsadm policy set [--from-file=file] [--etag=etag]
 tsadm policy validate [--from-file=file]
 
-tsadm devices list [--all]
+tsadm device list [--all]
 tsadm device get [--all] <device-id>
 tsadm device delete <device-id>
 tsadm device authorize <device-id>
@@ -81,7 +81,7 @@ tsadm device routes list <device-id>
 tsadm device routes set <device-id> [route...]
 tsadm device attrs get <device-id>
 
-tsadm keys list [--user-only]
+tsadm key list [--user-only]
 tsadm key get <key-id>
 tsadm key create --from-file=key.json
 tsadm key delete <key-id>
@@ -98,7 +98,7 @@ tsadm dns split update --from-file=split-dns.json
 tsadm dns config get
 tsadm dns config set --from-file=dns.json
 
-tsadm users list
+tsadm user list
 tsadm user get <user-id>
 tsadm user role set <user-id> owner|admin|it-admin|network-admin|billing-admin|auditor|member
 tsadm user approve <user-id>
@@ -109,14 +109,14 @@ tsadm user delete <user-id>
 tsadm settings get
 tsadm settings patch --from-file=settings.json
 
-tsadm contacts get
+tsadm contact get
 
-tsadm webhooks list
+tsadm webhook list
 tsadm webhook get <endpoint-id>
 tsadm webhook test <endpoint-id>
 tsadm webhook rotate-secret <endpoint-id>
 
-tsadm services list
+tsadm service list
 tsadm service get <service-name>
 
 tsadm posture integrations list
@@ -125,6 +125,8 @@ tsadm posture integrations get <integration-id>
 tsadm logs stream get configuration|network
 tsadm logs aws-external-id get-or-create [--reusable]
 ```
+
+Singular resource names are preferred. Existing plural aliases, such as `devices list` and `users list`, continue to work.
 
 The sections below remain the broader proposed command surface.
 
@@ -151,10 +153,10 @@ Device list operations are tailnet-scoped. Device mutation operations use the
 stable device ID returned by the API.
 
 ```
-tsadm devices list
-tsadm devices list --fields=id,name,hostname,tags
-tsadm devices list --filter=isEphemeral=true --filter=tags=tag:prod
-tsadm devices attrs patch --from-file=attrs.json
+tsadm device list
+tsadm device list --fields=id,name,hostname,tags
+tsadm device list --filter=isEphemeral=true --filter=tags=tag:prod
+tsadm device attrs patch --from-file=attrs.json
 
 tsadm device get <device-id>
 tsadm device delete <device-id>
@@ -182,8 +184,8 @@ tsadm device attrs delete <device-id> custom:asset-tag
 The API's keys resource covers auth keys and trust credentials.
 
 ```
-tsadm keys list
-tsadm keys list --user-only
+tsadm key list
+tsadm key list --user-only
 tsadm key create --from-file=key.json
 tsadm key create --ephemeral --reusable --preauthorized --tag=tag:ci
 tsadm key get <key-id>
@@ -221,7 +223,7 @@ tsadm dns config set --from-file=dns.json
 ## Users
 
 ```
-tsadm users list
+tsadm user list
 tsadm user get <user-id>
 tsadm user role set <user-id> owner|admin|it-admin|network-admin|billing-admin|auditor|member
 tsadm user approve <user-id>
@@ -279,8 +281,7 @@ tsadm posture integration patch <integration-id> --from-file=patch.json
 tsadm posture integration delete <integration-id>
 ```
 
-Custom device posture attributes are under the `device attrs` and
-`devices attrs` commands.
+Custom device posture attributes are under the `device attrs` command.
 
 ## Contacts
 
@@ -288,7 +289,7 @@ Contact types are the API's contact preference types: `account`, `support`,
 and `security`.
 
 ```
-tsadm contacts get
+tsadm contact get
 tsadm contact set <contact-type> --email=user@example.com
 tsadm contact set <contact-type> --from-file=contact.json
 tsadm contact resend-verification <contact-type>
@@ -297,7 +298,7 @@ tsadm contact resend-verification <contact-type>
 ## Webhooks
 
 ```
-tsadm webhooks list
+tsadm webhook list
 tsadm webhook create --url=https://example.com/hook --subscription=nodeCreated
 tsadm webhook create --from-file=webhook.json
 tsadm webhook get <endpoint-id>
@@ -322,7 +323,7 @@ tsadm settings patch --from-file=settings.json
 Tailscale Services are tailnet-scoped resources named like `svc:example`.
 
 ```
-tsadm services list
+tsadm service list
 tsadm service get <service-name>
 tsadm service set <service-name> --from-file=service.json
 tsadm service delete <service-name>

@@ -11,10 +11,7 @@ import (
 )
 
 func runUsers(ctx context.Context, api *apiClient, noun string, args []string, stdout io.Writer) error {
-	if noun == "users" {
-		if len(args) != 1 || args[0] != "list" {
-			return errors.New("usage: tsadm users list")
-		}
+	if len(args) == 1 && args[0] == "list" {
 		users, err := api.client.Users().List(ctx, nil, nil)
 		if err != nil {
 			return err
@@ -25,7 +22,10 @@ func runUsers(ctx context.Context, api *apiClient, noun string, args []string, s
 		return writeUserList(stdout, users)
 	}
 	if len(args) == 0 {
-		return errors.New("usage: tsadm user get|role|approve|suspend|restore|delete")
+		return errors.New("usage: tsadm user list|get|role|approve|suspend|restore|delete")
+	}
+	if noun == "users" {
+		return errors.New("usage: tsadm user list")
 	}
 	switch args[0] {
 	case "get":

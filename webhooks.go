@@ -10,10 +10,7 @@ import (
 )
 
 func runWebhooks(ctx context.Context, api *apiClient, noun string, args []string, stdout io.Writer) error {
-	if noun == "webhooks" {
-		if len(args) != 1 || args[0] != "list" {
-			return errors.New("usage: tsadm webhooks list")
-		}
+	if len(args) == 1 && args[0] == "list" {
 		webhooks, err := api.client.Webhooks().List(ctx)
 		if err != nil {
 			return err
@@ -23,8 +20,11 @@ func runWebhooks(ctx context.Context, api *apiClient, noun string, args []string
 		}
 		return writeWebhookList(stdout, webhooks)
 	}
+	if noun == "webhooks" {
+		return errors.New("usage: tsadm webhook list")
+	}
 	if len(args) < 2 {
-		return errors.New("usage: tsadm webhook get|test|rotate-secret <endpoint-id>")
+		return errors.New("usage: tsadm webhook list|get|test|rotate-secret")
 	}
 	switch args[0] {
 	case "get":

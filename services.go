@@ -10,10 +10,7 @@ import (
 )
 
 func runServices(ctx context.Context, api *apiClient, noun string, args []string, stdout io.Writer) error {
-	if noun == "services" {
-		if len(args) != 1 || args[0] != "list" {
-			return errors.New("usage: tsadm services list")
-		}
+	if len(args) == 1 && args[0] == "list" {
 		services, err := api.client.Services().List(ctx)
 		if err != nil {
 			return err
@@ -23,8 +20,11 @@ func runServices(ctx context.Context, api *apiClient, noun string, args []string
 		}
 		return writeServiceList(stdout, services)
 	}
+	if noun == "services" {
+		return errors.New("usage: tsadm service list")
+	}
 	if len(args) != 2 || args[0] != "get" {
-		return errors.New("usage: tsadm service get <service-name>")
+		return errors.New("usage: tsadm service list|get")
 	}
 	service, err := api.client.Services().Get(ctx, args[1])
 	if err != nil {

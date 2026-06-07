@@ -357,13 +357,13 @@ func TestBreadthReadCommands(t *testing.T) {
 	defer ts.Close()
 
 	cmds := [][]string{
-		{"keys", "list"},
+		{"key", "list"},
 		{"dns", "nameservers", "list"},
-		{"users", "list"},
+		{"user", "list"},
 		{"settings", "get"},
-		{"contacts", "get"},
-		{"webhooks", "list"},
-		{"services", "list"},
+		{"contact", "get"},
+		{"webhook", "list"},
+		{"service", "list"},
 		{"posture", "integrations", "list"},
 		{"logs", "stream", "get", "configuration"},
 	}
@@ -376,6 +376,45 @@ func TestBreadthReadCommands(t *testing.T) {
 	}
 	if len(paths) != len(cmds) {
 		t.Fatalf("got %d paths, want %d: %#v", len(paths), len(cmds), paths)
+	}
+}
+
+func TestPluralListAliases(t *testing.T) {
+	var paths []string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.Method+" "+r.URL.Path)
+		switch r.URL.Path {
+		case "/api/v2/tailnet/example.com/devices":
+			w.Write([]byte(`{"devices":[]}`))
+		case "/api/v2/tailnet/example.com/keys":
+			w.Write([]byte(`{"keys":[]}`))
+		case "/api/v2/tailnet/example.com/users":
+			w.Write([]byte(`{"users":[]}`))
+		case "/api/v2/tailnet/example.com/contacts":
+			w.Write([]byte(`{}`))
+		case "/api/v2/tailnet/example.com/webhooks":
+			w.Write([]byte(`{"webhooks":[]}`))
+		case "/api/v2/tailnet/example.com/vip-services":
+			w.Write([]byte(`{"vipServices":[]}`))
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer ts.Close()
+
+	for _, cmd := range [][]string{
+		{"devices", "list"},
+		{"keys", "list"},
+		{"users", "list"},
+		{"contacts", "get"},
+		{"webhooks", "list"},
+		{"services", "list"},
+	} {
+		runTestCommand(t, ts, cmd...)
+	}
+	if len(paths) != 6 {
+		t.Fatalf("paths = %#v", paths)
 	}
 }
 
