@@ -1129,6 +1129,126 @@ func TestSettingsPatch(t *testing.T) {
 	}
 }
 
+func TestSettingPatchFlags(t *testing.T) {
+	var got []requestRecord
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, readRequestRecord(t, r))
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer ts.Close()
+
+	runTestCommand(t, ts, "setting", "patch",
+		"--devices-approval-on=true",
+		"--users-approval-on=false",
+		"--external-tailnets-allowed-for=admin",
+		"--devices-key-duration-days=90",
+	)
+
+	want := []requestRecord{
+		{method: "PATCH", path: "/api/v2/tailnet/example.com/settings", body: `{"aclsExternallyManagedOn":null,"aclsExternalLink":null,"devicesApprovalOn":true,"devicesKeyDurationDays":90,"usersApprovalOn":false,"usersRoleAllowedToJoinExternalTailnets":"admin"}`},
+	}
+	if !equalRecords(got, want) {
+		t.Fatalf("requests = %#v", got)
+	}
+}
+
+func TestContactCommands(t *testing.T) {
+	contactFile := writeTempFile(t, t.TempDir(), "contact.json", `{"email":"support@example.com"}`)
+	var got []requestRecord
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, readRequestRecord(t, r))
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer ts.Close()
+
+	cmds := [][]string{
+		{"contact", "set", "--email=account@example.com", "account"},
+		{"contact", "set", "--from-file=" + contactFile, "support"},
+		{"contact", "resend-verification", "security"},
+	}
+	for _, cmd := range cmds {
+		runTestCommand(t, ts, cmd...)
+	}
+
+	want := []requestRecord{
+		{method: "PATCH", path: "/api/v2/tailnet/example.com/contacts/account", body: `{"email":"account@example.com"}`},
+		{method: "PATCH", path: "/api/v2/tailnet/example.com/contacts/support", body: `{"email":"support@example.com"}`},
+		{method: "POST", path: "/api/v2/tailnet/example.com/contacts/security/resend-verification-email"},
+	}
+	if !equalRecords(got, want) {
+		t.Fatalf("requests = %#v", got)
+	}
+}
+
+func TestWebhookMutationCommands(t *testing.T) {
+	createFile := writeTempFile(t, t.TempDir(), "webhook.json", `{"endpointUrl":"https://example.com/file","providerType":"slack","subscriptions":["userCreated"]}`)
+	patchFile := writeTempFile(t, t.TempDir(), "patch.json", `{"subscriptions":["nodeApproved"]}`)
+	var got []requestRecord
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, readRequestRecord(t, r))
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v2/tailnet/example.com/webhooks":
+			w.Write([]byte(`{"endpointId":"wh-new"}`))
+		case r.Method == http.MethodPatch && r.URL.Path == "/api/v2/webhooks/wh1":
+			w.Write([]byte(`{"endpointId":"wh1"}`))
+		case r.Method == http.MethodDelete && r.URL.Path == "/api/v2/webhooks/wh1":
+			w.WriteHeader(http.StatusOK)
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.String())
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer ts.Close()
+
+	cmds := [][]string{
+		{"webhook", "create", "--url=https://example.com/hook", "--provider=slack", "--subscription=nodeCreated", "--subscription=userCreated"},
+		{"webhook", "create", "--from-file=" + createFile},
+		{"webhook", "patch", "--subscription=nodeApproved", "wh1"},
+		{"webhook", "patch", "--from-file=" + patchFile, "wh1"},
+		{"webhook", "delete", "wh1"},
+	}
+	for _, cmd := range cmds {
+		runTestCommand(t, ts, cmd...)
+	}
+
+	want := []requestRecord{
+		{method: "POST", path: "/api/v2/tailnet/example.com/webhooks", body: `{"endpointUrl":"https://example.com/hook","providerType":"slack","subscriptions":["nodeCreated","userCreated"]}`},
+		{method: "POST", path: "/api/v2/tailnet/example.com/webhooks", body: `{"endpointUrl":"https://example.com/file","providerType":"slack","subscriptions":["userCreated"]}`},
+		{method: "PATCH", path: "/api/v2/webhooks/wh1", body: `{"subscriptions":["nodeApproved"]}`},
+		{method: "PATCH", path: "/api/v2/webhooks/wh1", body: `{"subscriptions":["nodeApproved"]}`},
+		{method: "DELETE", path: "/api/v2/webhooks/wh1"},
+	}
+	if !equalRecords(got, want) {
+		t.Fatalf("requests = %#v", got)
+	}
+}
+
+func TestServiceMutationCommands(t *testing.T) {
+	serviceFile := writeTempFile(t, t.TempDir(), "service.json", `{"addrs":["100.64.0.10"],"ports":["tcp:443"],"tags":["tag:prod"],"comment":"prod"}`)
+	var got []requestRecord
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, readRequestRecord(t, r))
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer ts.Close()
+
+	cmds := [][]string{
+		{"service", "set", "--from-file=" + serviceFile, "svc:prod"},
+		{"service", "delete", "svc:prod"},
+	}
+	for _, cmd := range cmds {
+		runTestCommand(t, ts, cmd...)
+	}
+
+	want := []requestRecord{
+		{method: "PUT", path: "/api/v2/tailnet/example.com/vip-services/svc:prod", body: `{"name":"svc:prod","addrs":["100.64.0.10"],"comment":"prod","ports":["tcp:443"],"tags":["tag:prod"]}`},
+		{method: "DELETE", path: "/api/v2/tailnet/example.com/vip-services/svc:prod"},
+	}
+	if !equalRecords(got, want) {
+		t.Fatalf("requests = %#v", got)
+	}
+}
+
 func TestSingularReadAndActionCommands(t *testing.T) {
 	var got []requestRecord
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

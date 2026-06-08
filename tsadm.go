@@ -91,12 +91,12 @@ func runWithInput(ctx context.Context, args []string, stdin io.Reader, stdout, s
 			return err
 		}
 		return runDeviceInvites(ctx, api, rest[1:], stdout)
-	case "settings":
+	case "setting", "settings":
 		api, err := newAPIClient(cfg, client)
 		if err != nil {
 			return err
 		}
-		return runSettings(ctx, api, rest[1:], stdout)
+		return runSettings(ctx, api, rest[0], rest[1:], stdout)
 	case "contact", "contacts":
 		api, err := newAPIClient(cfg, client)
 		if err != nil {
@@ -426,6 +426,10 @@ func usage(w io.Writer) {
   tsadm [flags] user list [--json]
   tsadm [flags] user-invite list [--json]
   tsadm [flags] device-invite get [--json] <invite-id>
+  tsadm [flags] setting get [--json]
+  tsadm [flags] contact get [--json]
+  tsadm [flags] webhook list [--json]
+  tsadm [flags] service list [--json]
   tsadm config add-tailnet [--bearer-token] [--check=false] [<alias> [<tailnet> [<credential>]]]
   tsadm config list-tailnets [--json]
   tsadm config set-default-tailnet <alias>

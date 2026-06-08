@@ -27,30 +27,61 @@ func runServices(ctx context.Context, api *apiClient, noun string, args []string
 		}
 		return writeServiceList(stdout, services)
 	}
-	if noun == "services" {
-		return errors.New("usage: tsadm service list")
+	if len(args) == 0 {
+		return fmt.Errorf("usage: tsadm %s list|get|set|delete", noun)
 	}
-	if len(args) == 0 || args[0] != "get" {
-		return errors.New("usage: tsadm service list|get")
+	switch args[0] {
+	case "get":
+		jsonOut, rest, err := parseJSONLeaf("service get", args[1:])
+		if err != nil {
+			return err
+		}
+		if len(rest) != 1 {
+			return errors.New("usage: tsadm service get [--json] <service-name>")
+		}
+		service, err := api.client.Services().Get(ctx, rest[0])
+		if err != nil {
+			return err
+		}
+		if service == nil {
+			return fmt.Errorf("service %q not found", rest[0])
+		}
+		if jsonOut {
+			return writeJSON(stdout, service)
+		}
+		return writeService(stdout, service)
+	case "set":
+		fs := newLeafFlagSet("service set")
+		fromFile := fs.String("from-file", "", "read Service JSON from path")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if fs.NArg() != 1 || *fromFile == "" {
+			return errors.New("usage: tsadm service set --from-file=file <service-name>")
+		}
+		var service tsclient.Service
+		if err := readJSONInput(*fromFile, &service); err != nil {
+			return err
+		}
+		if service.Name != "" && service.Name != fs.Arg(0) {
+			return fmt.Errorf("service file names %q, command names %q", service.Name, fs.Arg(0))
+		}
+		service.Name = fs.Arg(0)
+		if err := api.client.Services().CreateOrUpdate(ctx, service); err != nil {
+			return err
+		}
+		return writeOK(stdout)
+	case "delete":
+		if len(args) != 2 {
+			return errors.New("usage: tsadm service delete <service-name>")
+		}
+		if err := api.client.Services().Delete(ctx, args[1]); err != nil {
+			return err
+		}
+		return writeOK(stdout)
+	default:
+		return fmt.Errorf("unknown service command %q", args[0])
 	}
-	jsonOut, rest, err := parseJSONLeaf("service get", args[1:])
-	if err != nil {
-		return err
-	}
-	if len(rest) != 1 {
-		return errors.New("usage: tsadm service get [--json] <service-name>")
-	}
-	service, err := api.client.Services().Get(ctx, rest[0])
-	if err != nil {
-		return err
-	}
-	if service == nil {
-		return fmt.Errorf("service %q not found", rest[0])
-	}
-	if jsonOut {
-		return writeJSON(stdout, service)
-	}
-	return writeService(stdout, service)
 }
 
 func writeServiceList(w io.Writer, services []tsclient.Service) error {

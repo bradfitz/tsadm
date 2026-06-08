@@ -154,18 +154,29 @@ tsadm device-invite resend <invite-id>
 tsadm device-invite delete <invite-id>
 tsadm device-invite accept [--from-file=file] [--json] <invite-url-or-code>
 
-tsadm settings get [--json]
-tsadm settings patch --from-file=settings.json
+tsadm setting get [--json]
+tsadm setting patch [setting flags]
+tsadm setting patch --from-file=settings.json
 
 tsadm contact get [--json]
+tsadm contact set --email=user@example.com account|support|security
+tsadm contact set --from-file=contact.json account|support|security
+tsadm contact resend-verification account|support|security
 
 tsadm webhook list [--json]
+tsadm webhook create [--json] --url=https://example.com/hook --subscription=nodeCreated
+tsadm webhook create [--json] --from-file=webhook.json
 tsadm webhook get [--json] <endpoint-id>
+tsadm webhook patch [--json] --subscription=nodeCreated <endpoint-id>
+tsadm webhook patch [--json] --from-file=patch.json <endpoint-id>
+tsadm webhook delete <endpoint-id>
 tsadm webhook test <endpoint-id>
 tsadm webhook rotate-secret [--json] <endpoint-id>
 
 tsadm service list [--json]
 tsadm service get [--json] <service-name>
+tsadm service set --from-file=service.json <service-name>
+tsadm service delete <service-name>
 
 tsadm posture integrations list [--json]
 tsadm posture integrations get [--json] <integration-id>
@@ -338,9 +349,9 @@ and `security`.
 
 ```
 tsadm contact get
-tsadm contact set <contact-type> --email=user@example.com
-tsadm contact set <contact-type> --from-file=contact.json
-tsadm contact resend-verification <contact-type>
+tsadm contact set --email=user@example.com account|support|security
+tsadm contact set --from-file=contact.json account|support|security
+tsadm contact resend-verification account|support|security
 ```
 
 ## Webhooks
@@ -350,7 +361,8 @@ tsadm webhook list
 tsadm webhook create --url=https://example.com/hook --subscription=nodeCreated
 tsadm webhook create --from-file=webhook.json
 tsadm webhook get <endpoint-id>
-tsadm webhook patch <endpoint-id> --from-file=patch.json
+tsadm webhook patch --subscription=nodeCreated <endpoint-id>
+tsadm webhook patch --from-file=patch.json <endpoint-id>
 tsadm webhook delete <endpoint-id>
 tsadm webhook test <endpoint-id>
 tsadm webhook rotate-secret <endpoint-id>
@@ -359,11 +371,11 @@ tsadm webhook rotate-secret <endpoint-id>
 ## Tailnet Settings
 
 ```
-tsadm settings get
-tsadm settings patch --devices-approval-on=true
-tsadm settings patch --users-approval-on=true
-tsadm settings patch --acls-externally-managed-on=true --acls-external-link=https://example.com/policy
-tsadm settings patch --from-file=settings.json
+tsadm setting get
+tsadm setting patch --devices-approval-on=true
+tsadm setting patch --users-approval-on=true
+tsadm setting patch --acls-externally-managed-on=true --acls-external-link=https://example.com/policy
+tsadm setting patch --from-file=settings.json
 ```
 
 ## Services
@@ -373,7 +385,7 @@ Tailscale Services are tailnet-scoped resources named like `svc:example`.
 ```
 tsadm service list
 tsadm service get <service-name>
-tsadm service set <service-name> --from-file=service.json
+tsadm service set --from-file=service.json <service-name>
 tsadm service delete <service-name>
 
 tsadm service devices list <service-name>
