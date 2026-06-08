@@ -2,10 +2,12 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -41,19 +43,20 @@ type profileResolutionOptions struct {
 	baseURLSet     bool
 }
 
-func runConfig(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) (string, bool)) error {
+func runConfig(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) (string, bool), cfg config, client *http.Client) error {
 	if len(args) == 0 {
-		return errors.New("usage: tsadm config add-tailnet|list-tailnets|set-default-tailnet")
+		return errors.New("usage: tsadm config add-tailnet|list-tailnets|set-default-tailnet|check")
 	}
 	switch args[0] {
 	case "add-tailnet":
 		fs := newLeafFlagSet("config add-tailnet")
 		bearer := fs.Bool("bearer-token", false, "store credential as an OAuth bearer token")
+		check := fs.Bool("check", true, "check credentials before saving")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
 		if fs.NArg() > 3 {
-			return errors.New("usage: tsadm config add-tailnet [--bearer-token] [<alias> [<tailnet> [<credential>]]]")
+			return errors.New("usage: tsadm config add-tailnet [--bearer-token] [--check=false] [<alias> [<tailnet> [<credential>]]]")
 		}
 		alias, tailnet, credential, err := readTailnetProfileArgs(stdin, stderr, fs.Args())
 		if err != nil {
@@ -65,7 +68,15 @@ func runConfig(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv 
 		} else {
 			profile.APIKey = credential
 		}
+		if *check {
+			if err := checkTailnetProfile(ctx, cfg, profile, client); err != nil {
+				return err
+			}
+		}
 		if err := writeTailnetProfile(getenv, alias, profile); err != nil {
+			return err
+		}
+		if err := writeFirstTailnetDefaultHint(getenv, stderr, alias); err != nil {
 			return err
 		}
 		return writeOK(stdout)
@@ -93,9 +104,76 @@ func runConfig(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv 
 			return err
 		}
 		return writeOK(stdout)
+	case "check":
+		if len(args) != 2 {
+			return errors.New("usage: tsadm config check <alias>")
+		}
+		profile, ok, err := readTailnetProfile(getenv, args[1])
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return fmt.Errorf("unknown tailnet alias %q", args[1])
+		}
+		if err := checkTailnetProfile(ctx, cfg, profile, client); err != nil {
+			return err
+		}
+		return writeOK(stdout)
 	default:
 		return fmt.Errorf("unknown config command %q", args[0])
 	}
+}
+
+func checkTailnetProfile(ctx context.Context, base config, profile tailnetProfile, client *http.Client) error {
+	cfg := base
+	cfg.tailnet = profile.Tailnet
+	cfg.apiKey = profile.APIKey
+	cfg.bearerToken = profile.BearerToken
+	if profile.BaseURL != "" {
+		cfg.baseURL = strings.TrimRight(profile.BaseURL, "/")
+	}
+	var err error
+	if cfg.apiKey, err = resolveSecretValue(cfg.apiKey); err != nil {
+		return fmt.Errorf("api key: %w", err)
+	}
+	if cfg.bearerToken, err = resolveSecretValue(cfg.bearerToken); err != nil {
+		return fmt.Errorf("bearer token: %w", err)
+	}
+	api, err := newAPIClient(cfg, client)
+	if err != nil {
+		return err
+	}
+	if _, err := api.client.Devices().List(ctx); err != nil {
+		return fmt.Errorf("check tailnet %q: %w", cfg.tailnet, err)
+	}
+	return nil
+}
+
+func writeFirstTailnetDefaultHint(getenv func(string) (string, bool), stderr io.Writer, alias string) error {
+	profiles, err := listTailnetProfiles(getenv)
+	if err != nil {
+		return err
+	}
+	if len(profiles) != 1 || profiles[0].Default {
+		return nil
+	}
+	_, err = fmt.Fprintf(stderr, "\nTo make this tailnet the default, run:\n  tsadm config set-default-tailnet %s\n", alias)
+	return err
+}
+
+func tailnetProfileCredentialHint(getenv func(string) (string, bool)) string {
+	profiles, err := listTailnetProfiles(getenv)
+	if err != nil || len(profiles) == 0 {
+		return ""
+	}
+	aliases := make([]string, 0, len(profiles))
+	for _, profile := range profiles {
+		aliases = append(aliases, profile.Alias)
+	}
+	if len(aliases) == 1 {
+		return fmt.Sprintf("configured tailnet alias is %s; use --tailnet=%s to select it, or run: tsadm config set-default-tailnet %s", aliases[0], aliases[0], aliases[0])
+	}
+	return fmt.Sprintf("configured tailnet aliases are %s; use --tailnet={%s} to select one, or run: tsadm config set-default-tailnet <alias>", strings.Join(aliases, ", "), strings.Join(aliases, "|"))
 }
 
 func readTailnetProfileArgs(stdin io.Reader, stderr io.Writer, args []string) (alias, tailnet, credential string, err error) {

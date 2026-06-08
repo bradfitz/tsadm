@@ -42,7 +42,8 @@ default is a symlink named `default` pointing to the alias file, for example
 `~/.config/tsadm/default -> foo`.
 
 `config add-tailnet` consumes positional arguments as alias, tailnet, then
-credential, and prompts for any omitted suffix.
+credential, and prompts for any omitted suffix. It checks the credentials with
+a cheap API GET by default; pass `--check=false` to skip that check.
 
 Useful global flags:
 
@@ -95,9 +96,10 @@ tsadm policy get [--json]
 tsadm policy set [--from-file=file] [--etag=etag]
 tsadm policy validate [--from-file=file]
 
-tsadm config add-tailnet [--bearer-token] [<alias> [<tailnet> [<credential>]]]
+tsadm config add-tailnet [--bearer-token] [--check=false] [<alias> [<tailnet> [<credential>]]]
 tsadm config list-tailnets [--json]
 tsadm config set-default-tailnet <alias>
+tsadm config check <alias>
 
 tsadm device list [--all] [--json]
 tsadm device get [--all] [--json] <device-id>

@@ -120,7 +120,7 @@ func TestConfigTailnetProfiles(t *testing.T) {
 	}
 
 	for _, cmd := range [][]string{
-		{"config", "add-tailnet", "foo", "example.com", "file:" + keyFile},
+		{"config", "add-tailnet", "--check=false", "foo", "example.com", "file:" + keyFile},
 		{"config", "set-default-tailnet", "foo"},
 	} {
 		var out, errOut bytes.Buffer
@@ -185,7 +185,7 @@ func TestTailnetAliasWithExplicitCredentialOverride(t *testing.T) {
 
 	var out, errOut bytes.Buffer
 	err := run(context.Background(), []string{
-		"config", "add-tailnet", "foo", "example.com", "stored-profile-key",
+		"config", "add-tailnet", "--check=false", "foo", "example.com", "stored-profile-key",
 	}, &out, &errOut, getenv, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -228,7 +228,7 @@ func TestConfigListDoesNotResolveCredentials(t *testing.T) {
 	}
 
 	for _, cmd := range [][]string{
-		{"config", "add-tailnet", "foo", "example.com", "file:/missing/key"},
+		{"config", "add-tailnet", "--check=false", "foo", "example.com", "file:/missing/key"},
 		{"config", "set-default-tailnet", "foo"},
 		{"config", "list-tailnets"},
 	} {
@@ -250,7 +250,7 @@ func TestConfigAddTailnetPrompts(t *testing.T) {
 
 	var out, errOut bytes.Buffer
 	err := runWithInput(context.Background(),
-		[]string{"config", "add-tailnet"},
+		[]string{"config", "add-tailnet", "--check=false"},
 		strings.NewReader("foo\nexample.com\nfile:/tmp/foo.key\n"),
 		&out,
 		&errOut,
@@ -262,7 +262,8 @@ func TestConfigAddTailnetPrompts(t *testing.T) {
 	if out.String() != "ok\n" {
 		t.Fatalf("output = %q", out.String())
 	}
-	if errOut.String() != "Alias: Tailnet: Credential: " {
+	wantPrompts := "Alias: Tailnet: Credential: \nTo make this tailnet the default, run:\n  tsadm config set-default-tailnet foo\n"
+	if errOut.String() != wantPrompts {
 		t.Fatalf("prompts = %q", errOut.String())
 	}
 	body, err := os.ReadFile(filepath.Join(dir, "foo"))
@@ -286,7 +287,7 @@ func TestConfigAddTailnetPromptsMissingSuffix(t *testing.T) {
 
 	var out, errOut bytes.Buffer
 	err := runWithInput(context.Background(),
-		[]string{"config", "add-tailnet", "--bearer-token", "foo"},
+		[]string{"config", "add-tailnet", "--bearer-token", "--check=false", "foo"},
 		strings.NewReader("example.com\nfile:/tmp/token\n"),
 		&out,
 		&errOut,
@@ -295,7 +296,8 @@ func TestConfigAddTailnetPromptsMissingSuffix(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if errOut.String() != "Tailnet: Credential: " {
+	wantPrompts := "Tailnet: Credential: \nTo make this tailnet the default, run:\n  tsadm config set-default-tailnet foo\n"
+	if errOut.String() != wantPrompts {
 		t.Fatalf("prompts = %q", errOut.String())
 	}
 	body, err := os.ReadFile(filepath.Join(dir, "foo"))
@@ -319,6 +321,140 @@ func TestConfigAddTailnetTooManyArgs(t *testing.T) {
 		nil)
 	if err == nil {
 		t.Fatalf("expected error, got output %q", out.String())
+	}
+}
+
+func TestConfigAddTailnetChecksCredentials(t *testing.T) {
+	dir := t.TempDir()
+	keyFile := filepath.Join(t.TempDir(), "api-key")
+	if err := os.WriteFile(keyFile, []byte("tskey-api-check\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	getenv := func(name string) (string, bool) {
+		if name == "TSADM_CONFIG_DIR" {
+			return dir, true
+		}
+		return "", false
+	}
+
+	var gotPath, gotAuth string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotAuth = r.Header.Get("Authorization")
+		w.Write([]byte(`{"devices":[]}`))
+	}))
+	defer ts.Close()
+
+	var out, errOut bytes.Buffer
+	err := run(context.Background(), []string{
+		"--base-url=" + ts.URL,
+		"config", "add-tailnet", "foo", "example.com", "file:" + keyFile,
+	}, &out, &errOut, getenv, ts.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotPath != "/api/v2/tailnet/example.com/devices" {
+		t.Fatalf("path = %q", gotPath)
+	}
+	if gotAuth != "Basic dHNrZXktYXBpLWNoZWNrOg==" {
+		t.Fatalf("authorization = %q", gotAuth)
+	}
+	if out.String() != "ok\n" {
+		t.Fatalf("output = %q", out.String())
+	}
+	if !strings.Contains(errOut.String(), "tsadm config set-default-tailnet foo") {
+		t.Fatalf("stderr = %q", errOut.String())
+	}
+
+	gotPath = ""
+	gotAuth = ""
+	out.Reset()
+	errOut.Reset()
+	err = run(context.Background(), []string{
+		"--base-url=" + ts.URL,
+		"config", "check", "foo",
+	}, &out, &errOut, getenv, ts.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotPath != "/api/v2/tailnet/example.com/devices" {
+		t.Fatalf("path = %q", gotPath)
+	}
+	if gotAuth != "Basic dHNrZXktYXBpLWNoZWNrOg==" {
+		t.Fatalf("authorization = %q", gotAuth)
+	}
+	if out.String() != "ok\n" {
+		t.Fatalf("check output = %q", out.String())
+	}
+}
+
+func TestMissingCredentialsMentionsSingleTailnetAlias(t *testing.T) {
+	dir := t.TempDir()
+	getenv := func(name string) (string, bool) {
+		if name == "TSADM_CONFIG_DIR" {
+			return dir, true
+		}
+		return "", false
+	}
+
+	var out, errOut bytes.Buffer
+	if err := run(context.Background(), []string{
+		"config", "add-tailnet", "--check=false", "foo", "example.com", "stored-profile-key",
+	}, &out, &errOut, getenv, nil); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	errOut.Reset()
+	err := run(context.Background(), []string{"user", "list"}, &out, &errOut, getenv, nil)
+	if err == nil {
+		t.Fatalf("expected error, got output %q", out.String())
+	}
+	got := err.Error()
+	for _, want := range []string{
+		"missing credentials",
+		"configured tailnet alias is foo",
+		"use --tailnet=foo",
+		"tsadm config set-default-tailnet foo",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("error %q does not contain %q", got, want)
+		}
+	}
+}
+
+func TestMissingCredentialsMentionsMultipleTailnetAliases(t *testing.T) {
+	dir := t.TempDir()
+	getenv := func(name string) (string, bool) {
+		if name == "TSADM_CONFIG_DIR" {
+			return dir, true
+		}
+		return "", false
+	}
+
+	for _, cmd := range [][]string{
+		{"config", "add-tailnet", "--check=false", "foo", "example.com", "stored-profile-key"},
+		{"config", "add-tailnet", "--check=false", "bar", "example.net", "stored-profile-key"},
+	} {
+		var out, errOut bytes.Buffer
+		if err := run(context.Background(), cmd, &out, &errOut, getenv, nil); err != nil {
+			t.Fatalf("%v: %v", cmd, err)
+		}
+	}
+
+	var out, errOut bytes.Buffer
+	err := run(context.Background(), []string{"user", "list"}, &out, &errOut, getenv, nil)
+	if err == nil {
+		t.Fatalf("expected error, got output %q", out.String())
+	}
+	got := err.Error()
+	for _, want := range []string{
+		"configured tailnet aliases are bar, foo",
+		"use --tailnet={bar|foo}",
+		"tsadm config set-default-tailnet <alias>",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("error %q does not contain %q", got, want)
+		}
 	}
 }
 
