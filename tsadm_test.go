@@ -824,6 +824,10 @@ func TestPolicySetAndValidate(t *testing.T) {
 }
 
 func TestDevicesListAndMutations(t *testing.T) {
+	dir := t.TempDir()
+	routesFile := writeTempFile(t, dir, "routes.json", `{"routes":["10.0.1.0/24"]}`)
+	attrsFile := writeTempFile(t, dir, "attrs.json", `{"custom:serial":"abc123","custom:asset":{"value":42,"comment":"inventory"}}`)
+
 	var paths []string
 	var bodies []string
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -853,10 +857,17 @@ func TestDevicesListAndMutations(t *testing.T) {
 		{"device", "authorize", "n1"},
 		{"device", "deauthorize", "n1"},
 		{"device", "rename", "n1", "new-name"},
+		{"device", "reset-name", "n1"},
+		{"device", "expire-key", "n1"},
+		{"device", "ip", "set", "n1", "100.64.0.9"},
 		{"device", "tags", "set", "n1", "tag:prod"},
 		{"device", "routes", "list", "n1"},
 		{"device", "routes", "set", "n1", "10.0.0.0/24"},
+		{"device", "routes", "set", "--from-file=" + routesFile, "n1"},
 		{"device", "attrs", "get", "n1"},
+		{"device", "attrs", "set", "--comment=inventory", "n1", "custom:asset-tag", "42"},
+		{"device", "attrs", "delete", "n1", "custom:asset-tag"},
+		{"device", "attrs", "patch", "--from-file=" + attrsFile, "n1"},
 		{"device", "delete", "n1"},
 	}
 	for _, cmd := range cmds {
@@ -872,10 +883,18 @@ func TestDevicesListAndMutations(t *testing.T) {
 		"POST /api/v2/device/n1/authorized",
 		"POST /api/v2/device/n1/authorized",
 		"POST /api/v2/device/n1/name",
+		"POST /api/v2/device/n1/name",
+		"POST /api/v2/device/n1/expire-key",
+		"POST /api/v2/device/n1/ip",
 		"POST /api/v2/device/n1/tags",
 		"GET /api/v2/device/n1/routes",
 		"POST /api/v2/device/n1/routes",
+		"POST /api/v2/device/n1/routes",
 		"GET /api/v2/device/n1/attributes",
+		"POST /api/v2/device/n1/attributes/custom:asset-tag",
+		"DELETE /api/v2/device/n1/attributes/custom:asset-tag",
+		"POST /api/v2/device/n1/attributes/custom:asset",
+		"POST /api/v2/device/n1/attributes/custom:serial",
 		"DELETE /api/v2/device/n1",
 	}
 	if !equalStrings(paths, wantPaths) {
@@ -886,10 +905,18 @@ func TestDevicesListAndMutations(t *testing.T) {
 		`{"authorized":true}`,
 		`{"authorized":false}`,
 		`{"name":"new-name"}`,
+		`{"name":""}`,
+		"",
+		`{"ipv4":"100.64.0.9"}`,
 		`{"tags":["tag:prod"]}`,
 		"",
 		`{"routes":["10.0.0.0/24"]}`,
+		`{"routes":["10.0.1.0/24"]}`,
 		"",
+		`{"comment":"inventory","value":42}`,
+		"",
+		`{"comment":"inventory","value":42}`,
+		`{"value":"abc123"}`,
 		"",
 	}
 	if !equalStrings(bodies, wantBodies) {
@@ -1040,7 +1067,9 @@ func TestKeyCommands(t *testing.T) {
 
 func TestDNSCommands(t *testing.T) {
 	dir := t.TempDir()
+	nameserversFile := writeTempFile(t, dir, "nameservers.json", `{"dns":["9.9.9.9"]}`)
 	prefsFile := writeTempFile(t, dir, "prefs.json", `{"magicDNS":true}`)
+	searchpathsFile := writeTempFile(t, dir, "searchpaths.json", `{"searchPaths":["svc.example.com"]}`)
 	splitFile := writeTempFile(t, dir, "split.json", `{"corp.example.com":["10.0.0.53"]}`)
 	configFile := writeTempFile(t, dir, "config.json", `{"nameservers":[{"address":"1.1.1.1"}],"preferences":{"magicDNS":true}}`)
 
@@ -1078,13 +1107,18 @@ func TestDNSCommands(t *testing.T) {
 	cmds := [][]string{
 		{"dns", "nameservers", "list"},
 		{"dns", "nameservers", "set", "1.1.1.1", "8.8.8.8"},
+		{"dns", "nameservers", "set", "--from-file=" + nameserversFile},
 		{"dns", "preferences", "get"},
+		{"dns", "preferences", "set", "--magic-dns=false"},
 		{"dns", "preferences", "set", "--from-file=" + prefsFile},
 		{"dns", "searchpaths", "list"},
 		{"dns", "searchpaths", "set", "corp.example.com"},
+		{"dns", "searchpaths", "set", "--from-file=" + searchpathsFile},
 		{"dns", "split", "get"},
 		{"dns", "split", "set", "--from-file=" + splitFile},
 		{"dns", "split", "update", "--from-file=" + splitFile},
+		{"dns", "split", "patch", "--domain=dev.example.com", "--nameserver=10.0.0.54", "--nameserver=10.0.0.55"},
+		{"dns", "split", "delete-domain", "dev.example.com"},
 		{"dns", "config", "get"},
 		{"dns", "config", "set", "--from-file=" + configFile},
 	}
@@ -1095,13 +1129,18 @@ func TestDNSCommands(t *testing.T) {
 	want := []requestRecord{
 		{method: "GET", path: "/api/v2/tailnet/example.com/dns/nameservers"},
 		{method: "POST", path: "/api/v2/tailnet/example.com/dns/nameservers", body: `{"dns":["1.1.1.1","8.8.8.8"]}`},
+		{method: "POST", path: "/api/v2/tailnet/example.com/dns/nameservers", body: `{"dns":["9.9.9.9"]}`},
 		{method: "GET", path: "/api/v2/tailnet/example.com/dns/preferences"},
+		{method: "POST", path: "/api/v2/tailnet/example.com/dns/preferences", body: `{"magicDNS":false}`},
 		{method: "POST", path: "/api/v2/tailnet/example.com/dns/preferences", body: `{"magicDNS":true}`},
 		{method: "GET", path: "/api/v2/tailnet/example.com/dns/searchpaths"},
 		{method: "POST", path: "/api/v2/tailnet/example.com/dns/searchpaths", body: `{"searchPaths":["corp.example.com"]}`},
+		{method: "POST", path: "/api/v2/tailnet/example.com/dns/searchpaths", body: `{"searchPaths":["svc.example.com"]}`},
 		{method: "GET", path: "/api/v2/tailnet/example.com/dns/split-dns"},
 		{method: "PUT", path: "/api/v2/tailnet/example.com/dns/split-dns", body: `{"corp.example.com":["10.0.0.53"]}`},
 		{method: "PATCH", path: "/api/v2/tailnet/example.com/dns/split-dns", body: `{"corp.example.com":["10.0.0.53"]}`},
+		{method: "PATCH", path: "/api/v2/tailnet/example.com/dns/split-dns", body: `{"dev.example.com":["10.0.0.54","10.0.0.55"]}`},
+		{method: "PATCH", path: "/api/v2/tailnet/example.com/dns/split-dns", body: `{"dev.example.com":null}`},
 		{method: "GET", path: "/api/v2/tailnet/example.com/dns/configuration"},
 		{method: "POST", path: "/api/v2/tailnet/example.com/dns/configuration", body: `{"nameservers":[{"address":"1.1.1.1"}],"preferences":{"magicDNS":true}}`},
 	}

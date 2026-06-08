@@ -122,3 +122,19 @@ func readJSONInput(path string, dst any) error {
 	}
 	return json.Unmarshal(body, dst)
 }
+
+func readStringSliceJSONInput(path, key string) ([]string, error) {
+	body, err := readInputFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var vals []string
+	if err := json.Unmarshal(body, &vals); err == nil {
+		return vals, nil
+	}
+	var obj map[string][]string
+	if err := json.Unmarshal(body, &obj); err != nil {
+		return nil, err
+	}
+	return obj[key], nil
+}

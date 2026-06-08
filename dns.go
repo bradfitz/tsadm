@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
+	"strings"
 
 	tsclient "tailscale.com/client/tailscale/v2"
 )
@@ -36,7 +38,25 @@ func runDNS(ctx context.Context, api *apiClient, args []string, stdout io.Writer
 			}
 			return writeStringList(stdout, "NAMESERVER", ns)
 		case "set":
-			if err := api.client.DNS().SetNameservers(ctx, args[2:]); err != nil {
+			fs := newLeafFlagSet("dns nameservers set")
+			fromFile := fs.String("from-file", "", "read nameservers JSON from path")
+			if err := fs.Parse(args[2:]); err != nil {
+				return err
+			}
+			var nameservers []string
+			if *fromFile != "" {
+				if fs.NArg() != 0 {
+					return errors.New("usage: tsadm dns nameservers set [--from-file=file] [addr...]")
+				}
+				var err error
+				nameservers, err = readStringSliceJSONInput(*fromFile, "dns")
+				if err != nil {
+					return err
+				}
+			} else {
+				nameservers = fs.Args()
+			}
+			if err := api.client.DNS().SetNameservers(ctx, nameservers); err != nil {
 				return err
 			}
 			return writeOK(stdout)
@@ -67,15 +87,30 @@ func runDNS(ctx context.Context, api *apiClient, args []string, stdout io.Writer
 		case "set":
 			fs := newLeafFlagSet("dns preferences set")
 			fromFile := fs.String("from-file", "", "read DNSPreferences JSON from path")
+			magicDNS := fs.Bool("magic-dns", false, "enable or disable MagicDNS")
 			if err := fs.Parse(args[2:]); err != nil {
 				return err
 			}
-			if fs.NArg() != 0 || *fromFile == "" {
-				return errors.New("usage: tsadm dns preferences set --from-file=file")
+			if fs.NArg() != 0 {
+				return errors.New("usage: tsadm dns preferences set (--magic-dns=true|false | --from-file=file)")
 			}
 			var prefs tsclient.DNSPreferences
-			if err := readJSONInput(*fromFile, &prefs); err != nil {
-				return err
+			set := map[string]bool{}
+			fs.Visit(func(f *flag.Flag) {
+				set[f.Name] = true
+			})
+			if *fromFile != "" {
+				if len(set) != 1 {
+					return errors.New("usage: tsadm dns preferences set (--magic-dns=true|false | --from-file=file)")
+				}
+				if err := readJSONInput(*fromFile, &prefs); err != nil {
+					return err
+				}
+			} else {
+				if !set["magic-dns"] {
+					return errors.New("usage: tsadm dns preferences set (--magic-dns=true|false | --from-file=file)")
+				}
+				prefs.MagicDNS = *magicDNS
 			}
 			if err := api.client.DNS().SetPreferences(ctx, prefs); err != nil {
 				return err
@@ -106,7 +141,25 @@ func runDNS(ctx context.Context, api *apiClient, args []string, stdout io.Writer
 			}
 			return writeStringList(stdout, "SEARCH PATH", paths)
 		case "set":
-			if err := api.client.DNS().SetSearchPaths(ctx, args[2:]); err != nil {
+			fs := newLeafFlagSet("dns searchpaths set")
+			fromFile := fs.String("from-file", "", "read search paths JSON from path")
+			if err := fs.Parse(args[2:]); err != nil {
+				return err
+			}
+			var paths []string
+			if *fromFile != "" {
+				if fs.NArg() != 0 {
+					return errors.New("usage: tsadm dns searchpaths set [--from-file=file] [domain...]")
+				}
+				var err error
+				paths, err = readStringSliceJSONInput(*fromFile, "searchPaths")
+				if err != nil {
+					return err
+				}
+			} else {
+				paths = fs.Args()
+			}
+			if err := api.client.DNS().SetSearchPaths(ctx, paths); err != nil {
 				return err
 			}
 			return writeOK(stdout)
@@ -115,7 +168,7 @@ func runDNS(ctx context.Context, api *apiClient, args []string, stdout io.Writer
 		}
 	case "split":
 		if len(args) < 2 {
-			return errors.New("usage: tsadm dns split get|set|update")
+			return errors.New("usage: tsadm dns split get|set|update|patch|delete-domain")
 		}
 		switch args[1] {
 		case "get":
@@ -160,6 +213,28 @@ func runDNS(ctx context.Context, api *apiClient, args []string, stdout io.Writer
 			}
 			if *jsonOut {
 				return writeJSON(stdout, resp)
+			}
+			return writeSplitDNS(stdout, resp)
+		case "patch":
+			jsonOut, req, err := parseDNSSplitPatch(args[2:])
+			if err != nil {
+				return err
+			}
+			resp, err := api.client.DNS().UpdateSplitDNS(ctx, req)
+			if err != nil {
+				return err
+			}
+			if jsonOut {
+				return writeJSON(stdout, resp)
+			}
+			return writeSplitDNS(stdout, resp)
+		case "delete-domain":
+			if len(args) != 3 {
+				return errors.New("usage: tsadm dns split delete-domain <domain>")
+			}
+			resp, err := api.client.DNS().UpdateSplitDNS(ctx, tsclient.SplitDNSRequest{args[2]: nil})
+			if err != nil {
+				return err
 			}
 			return writeSplitDNS(stdout, resp)
 		default:
@@ -217,6 +292,38 @@ func writeStringList(w io.Writer, header string, vals []string) error {
 		rows = append(rows, []string{v})
 	}
 	return writeTable(w, []string{header}, rows)
+}
+
+func parseDNSSplitPatch(args []string) (bool, tsclient.SplitDNSRequest, error) {
+	fs := newLeafFlagSet("dns split patch")
+	jsonOut := fs.Bool("json", false, "emit JSON")
+	domain := fs.String("domain", "", "domain to update")
+	var nameservers stringSliceFlag
+	fs.Var(&nameservers, "nameserver", "nameserver for domain; may be repeated or comma-separated")
+	if err := fs.Parse(args); err != nil {
+		return false, nil, err
+	}
+	if fs.NArg() != 0 || *domain == "" || len(nameservers) == 0 {
+		return false, nil, errors.New("usage: tsadm dns split patch [--json] --domain=domain --nameserver=addr...")
+	}
+	return *jsonOut, tsclient.SplitDNSRequest{*domain: []string(nameservers)}, nil
+}
+
+type stringSliceFlag []string
+
+func (f *stringSliceFlag) String() string {
+	return strings.Join(*f, ",")
+}
+
+func (f *stringSliceFlag) Set(s string) error {
+	for _, part := range strings.Split(s, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		*f = append(*f, part)
+	}
+	return nil
 }
 
 func writeSplitDNS(w io.Writer, split map[string][]string) error {

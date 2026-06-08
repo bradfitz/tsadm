@@ -111,10 +111,17 @@ tsadm device delete <device-id>
 tsadm device authorize <device-id>
 tsadm device deauthorize <device-id>
 tsadm device rename <device-id> <name>
+tsadm device reset-name <device-id>
+tsadm device expire-key <device-id>
 tsadm device tags set <device-id> [tag...]
+tsadm device ip set <device-id> <ipv4>
 tsadm device routes list [--json] <device-id>
 tsadm device routes set <device-id> [route...]
+tsadm device routes set --from-file=routes.json <device-id>
 tsadm device attrs get [--json] <device-id>
+tsadm device attrs set [--expiry=time] [--comment=text] <device-id> <attribute> <value>
+tsadm device attrs delete <device-id> <attribute>
+tsadm device attrs patch --from-file=attrs.json <device-id>
 
 tsadm key list [--user-only] [--json]
 tsadm key get [--json] <key-id>
@@ -123,13 +130,18 @@ tsadm key delete <key-id>
 
 tsadm dns nameservers list [--json]
 tsadm dns nameservers set [addr...]
+tsadm dns nameservers set --from-file=nameservers.json
 tsadm dns preferences get [--json]
+tsadm dns preferences set --magic-dns=true|false
 tsadm dns preferences set --from-file=preferences.json
 tsadm dns searchpaths list [--json]
 tsadm dns searchpaths set [domain...]
+tsadm dns searchpaths set --from-file=searchpaths.json
 tsadm dns split get [--json]
 tsadm dns split set --from-file=split-dns.json
 tsadm dns split update --from-file=split-dns.json [--json]
+tsadm dns split patch --domain=corp.example.com --nameserver=10.0.0.53
+tsadm dns split delete-domain corp.example.com
 tsadm dns config get [--json]
 tsadm dns config set --from-file=dns.json
 
@@ -214,7 +226,7 @@ stable device ID returned by the API.
 tsadm device list
 tsadm device list --fields=id,name,hostname,tags
 tsadm device list --filter=isEphemeral=true --filter=tags=tag:prod
-tsadm device attrs patch --from-file=attrs.json
+tsadm device attrs patch --from-file=attrs.json <device-id>
 
 tsadm device get <device-id>
 tsadm device delete <device-id>
@@ -224,16 +236,16 @@ tsadm device deauthorize <device-id>
 tsadm device rename <device-id> <name>
 tsadm device reset-name <device-id>
 tsadm device tags set <device-id> tag:foo tag:bar
-tsadm device key set <device-id> --key-expiry-disabled=true
+tsadm device key set --key-expiry-disabled=true <device-id>
 tsadm device ip set <device-id> <ipv4>
 
 tsadm device routes list <device-id>
 tsadm device routes set <device-id> 10.0.0.0/16 192.168.1.0/24
-tsadm device routes set <device-id> --from-file=routes.json
+tsadm device routes set --from-file=routes.json <device-id>
 
 tsadm device attrs get <device-id>
 tsadm device attrs set <device-id> custom:asset-tag value
-tsadm device attrs set <device-id> custom:asset-tag value --expiry=2026-12-31T00:00:00Z
+tsadm device attrs set --expiry=2026-12-31T00:00:00Z <device-id> custom:asset-tag value
 tsadm device attrs delete <device-id> custom:asset-tag
 ```
 

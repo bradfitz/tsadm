@@ -2,17 +2,20 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"sort"
+	"time"
 
 	tsclient "tailscale.com/client/tailscale/v2"
 )
 
 func runDevice(ctx context.Context, api *apiClient, args []string, stdout io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: tsadm device list|get|delete|authorize|deauthorize|rename|tags|routes|attrs|invite|invites")
+		return errors.New("usage: tsadm device list|get|delete|authorize|deauthorize|rename|reset-name|expire-key|ip|tags|routes|attrs|invite|invites")
 	}
 	switch args[0] {
 	case "list":
@@ -95,6 +98,30 @@ func runDevice(ctx context.Context, api *apiClient, args []string, stdout io.Wri
 			return err
 		}
 		return writeOK(stdout)
+	case "reset-name":
+		if len(args) != 2 {
+			return errors.New("usage: tsadm device reset-name <device-id>")
+		}
+		if err := api.client.Devices().SetName(ctx, args[1], ""); err != nil {
+			return err
+		}
+		return writeOK(stdout)
+	case "expire-key":
+		if len(args) != 2 {
+			return errors.New("usage: tsadm device expire-key <device-id>")
+		}
+		if err := api.doJSON(ctx, http.MethodPost, []string{"device", args[1], "expire-key"}, nil, nil); err != nil {
+			return err
+		}
+		return writeOK(stdout)
+	case "ip":
+		if len(args) != 4 || args[1] != "set" {
+			return errors.New("usage: tsadm device ip set <device-id> <ipv4>")
+		}
+		if err := api.client.Devices().SetIPv4Address(ctx, args[2], args[3]); err != nil {
+			return err
+		}
+		return writeOK(stdout)
 	case "tags":
 		if len(args) < 3 || args[1] != "set" {
 			return errors.New("usage: tsadm device tags set <device-id> [tag...]")
@@ -125,7 +152,28 @@ func runDevice(ctx context.Context, api *apiClient, args []string, stdout io.Wri
 			}
 			return writeDeviceRoutes(stdout, routes)
 		case "set":
-			if err := api.client.Devices().SetSubnetRoutes(ctx, args[2], args[3:]); err != nil {
+			fs := newLeafFlagSet("device routes set")
+			fromFile := fs.String("from-file", "", "read routes JSON from path")
+			if err := fs.Parse(args[2:]); err != nil {
+				return err
+			}
+			var routes []string
+			if *fromFile != "" {
+				if fs.NArg() != 1 {
+					return errors.New("usage: tsadm device routes set [--from-file=file] <device-id> [route...]")
+				}
+				var err error
+				routes, err = readStringSliceJSONInput(*fromFile, "routes")
+				if err != nil {
+					return err
+				}
+			} else {
+				if fs.NArg() < 1 {
+					return errors.New("usage: tsadm device routes set [--from-file=file] <device-id> [route...]")
+				}
+				routes = fs.Args()[1:]
+			}
+			if err := api.client.Devices().SetSubnetRoutes(ctx, fs.Arg(0), routes); err != nil {
 				return err
 			}
 			return writeOK(stdout)
@@ -133,10 +181,21 @@ func runDevice(ctx context.Context, api *apiClient, args []string, stdout io.Wri
 			return fmt.Errorf("unknown device routes command %q", args[1])
 		}
 	case "attrs":
-		if len(args) < 3 || args[1] != "get" {
-			return errors.New("usage: tsadm device attrs get [--json] <device-id>")
-		}
-		jsonOut, rest, err := parseJSONLeaf("device attrs get", args[2:])
+		return runDeviceAttrs(ctx, api, args[1:], stdout)
+	case "invite", "invites":
+		return runDeviceInviteSubcommand(ctx, api, args, stdout)
+	default:
+		return fmt.Errorf("unknown device command %q", args[0])
+	}
+}
+
+func runDeviceAttrs(ctx context.Context, api *apiClient, args []string, stdout io.Writer) error {
+	if len(args) == 0 {
+		return errors.New("usage: tsadm device attrs get|set|delete|patch")
+	}
+	switch args[0] {
+	case "get":
+		jsonOut, rest, err := parseJSONLeaf("device attrs get", args[1:])
 		if err != nil {
 			return err
 		}
@@ -151,11 +210,122 @@ func runDevice(ctx context.Context, api *apiClient, args []string, stdout io.Wri
 			return writeJSON(stdout, attrs)
 		}
 		return writeDevicePostureAttrs(stdout, attrs)
-	case "invite", "invites":
-		return runDeviceInviteSubcommand(ctx, api, args, stdout)
+	case "set":
+		fs := newLeafFlagSet("device attrs set")
+		expiry := fs.String("expiry", "", "RFC3339 expiry timestamp")
+		comment := fs.String("comment", "", "attribute comment")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if fs.NArg() != 3 {
+			return errors.New("usage: tsadm device attrs set [--expiry=time] [--comment=text] <device-id> <attribute> <value>")
+		}
+		value, err := parseJSONValue(fs.Arg(2))
+		if err != nil {
+			return err
+		}
+		body, err := deviceAttrRequestBody(value, *expiry, *comment)
+		if err != nil {
+			return err
+		}
+		if err := api.doJSON(ctx, http.MethodPost, []string{"device", fs.Arg(0), "attributes", fs.Arg(1)}, body, nil); err != nil {
+			return err
+		}
+		return writeOK(stdout)
+	case "delete":
+		if len(args) != 3 {
+			return errors.New("usage: tsadm device attrs delete <device-id> <attribute>")
+		}
+		if err := api.client.Devices().DeletePostureAttribute(ctx, args[1], args[2]); err != nil {
+			return err
+		}
+		return writeOK(stdout)
+	case "patch":
+		fs := newLeafFlagSet("device attrs patch")
+		fromFile := fs.String("from-file", "", "read attribute patch JSON from path")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if fs.NArg() != 1 || *fromFile == "" {
+			return errors.New("usage: tsadm device attrs patch --from-file=file <device-id>")
+		}
+		attrs, err := readDeviceAttrPatchInput(*fromFile)
+		if err != nil {
+			return err
+		}
+		for _, key := range sortedMapKeys(attrs) {
+			if err := api.doJSON(ctx, http.MethodPost, []string{"device", fs.Arg(0), "attributes", key}, attrs[key], nil); err != nil {
+				return err
+			}
+		}
+		return writeOK(stdout)
 	default:
-		return fmt.Errorf("unknown device command %q", args[0])
+		return fmt.Errorf("unknown device attrs command %q", args[0])
 	}
+}
+
+func parseJSONValue(s string) (any, error) {
+	var v any
+	if err := json.Unmarshal([]byte(s), &v); err == nil {
+		return v, nil
+	}
+	return s, nil
+}
+
+func deviceAttrRequestBody(value any, expiry, comment string) (map[string]any, error) {
+	body := map[string]any{"value": value}
+	if expiry != "" {
+		if _, err := time.Parse(time.RFC3339, expiry); err != nil {
+			return nil, fmt.Errorf("invalid expiry: %w", err)
+		}
+		body["expiry"] = expiry
+	}
+	if comment != "" {
+		body["comment"] = comment
+	}
+	return body, nil
+}
+
+func readDeviceAttrPatchInput(path string) (map[string]map[string]any, error) {
+	body, err := readInputFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return nil, err
+	}
+	attrs := make(map[string]map[string]any, len(raw))
+	for key, msg := range raw {
+		var obj map[string]any
+		if err := json.Unmarshal(msg, &obj); err == nil && hasDeviceAttrRequestKeys(obj) {
+			if _, ok := obj["value"]; !ok {
+				return nil, fmt.Errorf("attribute %q missing value", key)
+			}
+			if expiry, ok := obj["expiry"].(string); ok && expiry != "" {
+				if _, err := time.Parse(time.RFC3339, expiry); err != nil {
+					return nil, fmt.Errorf("attribute %q invalid expiry: %w", key, err)
+				}
+			}
+			attrs[key] = obj
+			continue
+		}
+		var value any
+		if err := json.Unmarshal(msg, &value); err != nil {
+			return nil, err
+		}
+		attrs[key] = map[string]any{"value": value}
+	}
+	return attrs, nil
+}
+
+func hasDeviceAttrRequestKeys(m map[string]any) bool {
+	for _, key := range []string{"value", "expiry", "comment"} {
+		if _, ok := m[key]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 func writeDeviceList(w io.Writer, devices []tsclient.Device) error {
