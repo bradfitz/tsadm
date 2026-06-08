@@ -108,6 +108,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 			return err
 		}
 		return runLogs(ctx, api, rest[1:], stdout)
+	case "config":
+		return runConfig(rest[1:], stdout, getenv)
 	case "help", "-h", "--help":
 		usage(stdout)
 		return nil
@@ -133,7 +135,23 @@ func parseGlobalFlags(args []string, getenv func(string) (string, bool)) (config
 	if err := fs.Parse(args); err != nil {
 		return cfg, nil, err
 	}
+	rest := fs.Args()
 	cfg.baseURL = strings.TrimRight(cfg.baseURL, "/")
+	if len(rest) > 0 && rest[0] == "config" {
+		return cfg, rest, nil
+	}
+	visited := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) {
+		visited[f.Name] = true
+	})
+	if err := applyDiskConfig(&cfg, getenv, profileResolutionOptions{
+		tailnetSet:     visited["tailnet"] || envFirst(getenv, "TAILNET") != "",
+		apiKeySet:      visited["api-key"] || envFirst(getenv, "TAILSCALE_API_KEY", "TSADM_API_KEY") != "",
+		bearerTokenSet: visited["bearer-token"] || envFirst(getenv, "TAILSCALE_ACCESS_TOKEN", "TSADM_BEARER_TOKEN") != "",
+		baseURLSet:     visited["base-url"],
+	}); err != nil {
+		return cfg, nil, err
+	}
 	var err error
 	if cfg.apiKey, err = resolveSecretValue(cfg.apiKey); err != nil {
 		return cfg, nil, fmt.Errorf("api key: %w", err)
@@ -141,7 +159,7 @@ func parseGlobalFlags(args []string, getenv func(string) (string, bool)) (config
 	if cfg.bearerToken, err = resolveSecretValue(cfg.bearerToken); err != nil {
 		return cfg, nil, fmt.Errorf("bearer token: %w", err)
 	}
-	return cfg, fs.Args(), nil
+	return cfg, rest, nil
 }
 
 func envFirst(getenv func(string) (string, bool), names ...string) string {
@@ -313,9 +331,12 @@ func usage(w io.Writer) {
   tsadm [flags] key list [--user-only] [--json]
   tsadm [flags] dns nameservers list [--json]
   tsadm [flags] user list [--json]
+  tsadm config add-tailnet [--bearer-token] <alias> <tailnet> <credential>
+  tsadm config list-tailnets [--json]
+  tsadm config set-default-tailnet <alias>
 
 flags:
-  --tailnet=<tailnet>        defaults to $TAILNET
+  --tailnet=<tailnet>        defaults to $TAILNET, then tsadm config default
   --api-key=<key>            defaults to $TAILSCALE_API_KEY; file:<path> reads from a file
   --bearer-token=<token>     defaults to $TAILSCALE_ACCESS_TOKEN; file:<path> reads from a file
   --base-url=<url>           defaults to https://api.tailscale.com

@@ -9,9 +9,10 @@ Tailscale API while preserving the API's resource model.
 
 ## Configuration
 
-The tailnet defaults to `$TAILNET` and can be a tailnet ID such as `T1234`, a
-tailnet name such as `foo.bar.ts.net` or `foo.github`, or `-` for the tailnet
-associated with the authenticated account when the API supports it.
+The tailnet is selected by `--tailnet`, then `$TAILNET`, then the `tsadm config`
+default. It can be a profile alias, a tailnet ID such as
+`T1234`, a tailnet name such as `foo.bar.ts.net` or `foo.github`, or `-` for the
+tailnet associated with the authenticated account when the API supports it.
 
 ```
 tsadm --tailnet=X policy get
@@ -22,12 +23,29 @@ the Tailscale API. Proposed lookup order:
 
 1. `--api-key` or `--bearer-token`
 2. `$TAILSCALE_API_KEY` or `$TAILSCALE_ACCESS_TOKEN`
-3. platform keychain entry for `tsadm`
+3. tailnet profile selected by `--tailnet`, `$TAILNET`, or the `tsadm config` default
+4. platform keychain entry for `tsadm`
+
+Tailnet profiles live in `$TSADM_CONFIG_DIR`, or `~/.config/tsadm` by default.
+Each alias is a file named after the alias, containing JSON:
+
+```
+{
+  "tailnet": "TV9D11111111CNTRL",
+  "apiKey": "file:/home/me/keys/foo-tailnet.key"
+}
+```
+
+`bearerToken` may be used instead of `apiKey`. The older shorter field name
+`key` is accepted as an alias for `apiKey` when reading profiles. The configured
+default is a symlink named `default` pointing to the alias file, for example
+`~/.config/tsadm/default -> foo`.
 
 Useful global flags:
 
 ```
---tailnet=<tailnet>       Tailnet to operate on; defaults to $TAILNET.
+--tailnet=<tailnet>       Tailnet to operate on; defaults to $TAILNET,
+                          then the tsadm config default.
 --api-key=<key>           Use an API key with HTTP Basic authentication.
                           A value of file:<path> reads the key from a file.
 --bearer-token=<token>    Use an OAuth bearer token.
@@ -73,6 +91,10 @@ This repository currently implements these commands:
 tsadm policy get [--json]
 tsadm policy set [--from-file=file] [--etag=etag]
 tsadm policy validate [--from-file=file]
+
+tsadm config add-tailnet [--bearer-token] <alias> <tailnet> <credential>
+tsadm config list-tailnets [--json]
+tsadm config set-default-tailnet <alias>
 
 tsadm device list [--all] [--json]
 tsadm device get [--all] [--json] <device-id>

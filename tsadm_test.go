@@ -105,6 +105,139 @@ func TestBearerTokenFromEnvFile(t *testing.T) {
 	}
 }
 
+func TestConfigTailnetProfiles(t *testing.T) {
+	dir := t.TempDir()
+	keyFile := filepath.Join(t.TempDir(), "api-key")
+	if err := os.WriteFile(keyFile, []byte("tskey-api-from-file\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	getenv := func(name string) (string, bool) {
+		if name == "TSADM_CONFIG_DIR" {
+			return dir, true
+		}
+		return "", false
+	}
+
+	for _, cmd := range [][]string{
+		{"config", "add-tailnet", "foo", "example.com", "file:" + keyFile},
+		{"config", "set-default-tailnet", "foo"},
+	} {
+		var out, errOut bytes.Buffer
+		if err := run(context.Background(), cmd, &out, &errOut, getenv, nil); err != nil {
+			t.Fatalf("%v: %v", cmd, err)
+		}
+		if out.String() != "ok\n" {
+			t.Fatalf("%v output = %q", cmd, out.String())
+		}
+	}
+
+	target, err := os.Readlink(filepath.Join(dir, "default"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if target != "foo" {
+		t.Fatalf("default symlink = %q", target)
+	}
+
+	var out, errOut bytes.Buffer
+	if err := run(context.Background(), []string{"config", "list-tailnets"}, &out, &errOut, getenv, nil); err != nil {
+		t.Fatal(err)
+	}
+	want := "ALIAS  DEFAULT  TAILNET      AUTH     CREDENTIAL\nfoo    yes      example.com  api-key  file:" + keyFile + "\n"
+	if out.String() != want {
+		t.Fatalf("list output = %q", out.String())
+	}
+
+	var gotPath, gotAuth string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotAuth = r.Header.Get("Authorization")
+		w.Write([]byte("{\"users\":[]}"))
+	}))
+	defer ts.Close()
+
+	out.Reset()
+	errOut.Reset()
+	err = run(context.Background(), []string{
+		"--base-url=" + ts.URL,
+		"user", "list",
+	}, &out, &errOut, getenv, ts.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotPath != "/api/v2/tailnet/example.com/users" {
+		t.Fatalf("path = %q", gotPath)
+	}
+	if gotAuth != "Basic dHNrZXktYXBpLWZyb20tZmlsZTo=" {
+		t.Fatalf("authorization = %q", gotAuth)
+	}
+}
+
+func TestTailnetAliasWithExplicitCredentialOverride(t *testing.T) {
+	dir := t.TempDir()
+	getenv := func(name string) (string, bool) {
+		if name == "TSADM_CONFIG_DIR" {
+			return dir, true
+		}
+		return "", false
+	}
+
+	var out, errOut bytes.Buffer
+	err := run(context.Background(), []string{
+		"config", "add-tailnet", "foo", "example.com", "stored-profile-key",
+	}, &out, &errOut, getenv, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var gotPath, gotAuth string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotAuth = r.Header.Get("Authorization")
+		w.Write([]byte("{\"users\":[]}"))
+	}))
+	defer ts.Close()
+
+	out.Reset()
+	errOut.Reset()
+	err = run(context.Background(), []string{
+		"--base-url=" + ts.URL,
+		"--tailnet=foo",
+		"--api-key=explicit-key",
+		"user", "list",
+	}, &out, &errOut, getenv, ts.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotPath != "/api/v2/tailnet/example.com/users" {
+		t.Fatalf("path = %q", gotPath)
+	}
+	if gotAuth != "Basic ZXhwbGljaXQta2V5Og==" {
+		t.Fatalf("authorization = %q", gotAuth)
+	}
+}
+
+func TestConfigListDoesNotResolveCredentials(t *testing.T) {
+	dir := t.TempDir()
+	getenv := func(name string) (string, bool) {
+		if name == "TSADM_CONFIG_DIR" {
+			return dir, true
+		}
+		return "", false
+	}
+
+	for _, cmd := range [][]string{
+		{"config", "add-tailnet", "foo", "example.com", "file:/missing/key"},
+		{"config", "set-default-tailnet", "foo"},
+		{"config", "list-tailnets"},
+	} {
+		var out, errOut bytes.Buffer
+		if err := run(context.Background(), cmd, &out, &errOut, getenv, nil); err != nil {
+			t.Fatalf("%v: %v", cmd, err)
+		}
+	}
+}
+
 func TestPolicyGetJSON(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("{\n  // comment\n  \"acls\": [],\n}\n"))
