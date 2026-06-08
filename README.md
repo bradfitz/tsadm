@@ -188,6 +188,9 @@ tsadm service list [--json]
 tsadm service get [--json] <service-name>
 tsadm service set --from-file=service.json <service-name>
 tsadm service delete <service-name>
+tsadm service devices list [--json] <service-name>
+tsadm service device approval get [--json] <service-name> <device-id>
+tsadm service device approval set --approved=true|false <service-name> <device-id>
 
 tsadm posture integrations list [--json]
 tsadm posture integrations get [--json] <integration-id>
@@ -400,7 +403,7 @@ tsadm service delete <service-name>
 
 tsadm service devices list <service-name>
 tsadm service device approval get <service-name> <device-id>
-tsadm service device approval set <service-name> <device-id> --approved=true
+tsadm service device approval set --approved=true <service-name> <device-id>
 ```
 
 ## Raw Escape Hatch

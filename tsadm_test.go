@@ -1266,12 +1266,26 @@ func TestServiceMutationCommands(t *testing.T) {
 	var got []requestRecord
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got = append(got, readRequestRecord(t, r))
-		w.WriteHeader(http.StatusOK)
+		switch r.URL.Path {
+		case "/api/v2/tailnet/example.com/vip-services/svc:prod/devices":
+			w.Write([]byte(`{"devices":[{"nodeId":"n1","name":"host","user":"alice@example.com","addresses":["100.64.0.1"],"approved":true,"online":true}]}`))
+		case "/api/v2/tailnet/example.com/vip-services/svc:prod/devices/n1/approval":
+			if r.Method == http.MethodGet {
+				w.Write([]byte(`{"approved":true}`))
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+		default:
+			w.WriteHeader(http.StatusOK)
+		}
 	}))
 	defer ts.Close()
 
 	cmds := [][]string{
 		{"service", "set", "--from-file=" + serviceFile, "svc:prod"},
+		{"service", "devices", "list", "svc:prod"},
+		{"service", "device", "approval", "get", "svc:prod", "n1"},
+		{"service", "device", "approval", "set", "--approved=true", "svc:prod", "n1"},
 		{"service", "delete", "svc:prod"},
 	}
 	for _, cmd := range cmds {
@@ -1280,6 +1294,9 @@ func TestServiceMutationCommands(t *testing.T) {
 
 	want := []requestRecord{
 		{method: "PUT", path: "/api/v2/tailnet/example.com/vip-services/svc:prod", body: `{"name":"svc:prod","addrs":["100.64.0.10"],"comment":"prod","ports":["tcp:443"],"tags":["tag:prod"]}`},
+		{method: "GET", path: "/api/v2/tailnet/example.com/vip-services/svc:prod/devices"},
+		{method: "GET", path: "/api/v2/tailnet/example.com/vip-services/svc:prod/devices/n1/approval"},
+		{method: "PATCH", path: "/api/v2/tailnet/example.com/vip-services/svc:prod/devices/n1/approval", body: `{"approved":true}`},
 		{method: "DELETE", path: "/api/v2/tailnet/example.com/vip-services/svc:prod"},
 	}
 	if !equalRecords(got, want) {
