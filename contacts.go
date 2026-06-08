@@ -29,27 +29,14 @@ func runContacts(ctx context.Context, api *apiClient, noun string, args []string
 		}
 		return writeContacts(stdout, contacts)
 	case len(args) >= 1 && args[0] == "set":
-		fs := newLeafFlagSet("contact set")
-		email := fs.String("email", "", "contact email address")
-		fromFile := fs.String("from-file", "", "read UpdateContactRequest JSON from path")
-		if err := fs.Parse(args[1:]); err != nil {
-			return err
+		if len(args) != 3 {
+			return errors.New("usage: tsadm contact set account|support|security <email>")
 		}
-		if fs.NArg() != 1 || (*email == "") == (*fromFile == "") {
-			return errors.New("usage: tsadm contact set (--email=email | --from-file=file) account|support|security")
-		}
-		contactType, err := parseContactType(fs.Arg(0))
+		contactType, err := parseContactType(args[1])
 		if err != nil {
 			return err
 		}
-		var req tsclient.UpdateContactRequest
-		if *fromFile != "" {
-			if err := readJSONInput(*fromFile, &req); err != nil {
-				return err
-			}
-		} else {
-			req.Email = email
-		}
+		req := tsclient.UpdateContactRequest{Email: &args[2]}
 		if err := api.client.Contacts().Update(ctx, contactType, req); err != nil {
 			return err
 		}

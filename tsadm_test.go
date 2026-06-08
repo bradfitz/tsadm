@@ -1153,7 +1153,6 @@ func TestSettingPatchFlags(t *testing.T) {
 }
 
 func TestContactCommands(t *testing.T) {
-	contactFile := writeTempFile(t, t.TempDir(), "contact.json", `{"email":"support@example.com"}`)
 	var got []requestRecord
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got = append(got, readRequestRecord(t, r))
@@ -1162,8 +1161,8 @@ func TestContactCommands(t *testing.T) {
 	defer ts.Close()
 
 	cmds := [][]string{
-		{"contact", "set", "--email=account@example.com", "account"},
-		{"contact", "set", "--from-file=" + contactFile, "support"},
+		{"contact", "set", "account", "account@example.com"},
+		{"contact", "set", "support", "support@example.com"},
 		{"contact", "resend-verification", "security"},
 	}
 	for _, cmd := range cmds {

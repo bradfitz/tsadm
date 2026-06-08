@@ -159,8 +159,7 @@ tsadm setting patch [setting flags]
 tsadm setting patch --from-file=settings.json
 
 tsadm contact get [--json]
-tsadm contact set --email=user@example.com account|support|security
-tsadm contact set --from-file=contact.json account|support|security
+tsadm contact set account|support|security user@example.com
 tsadm contact resend-verification account|support|security
 
 tsadm webhook list [--json]
@@ -349,8 +348,7 @@ and `security`.
 
 ```
 tsadm contact get
-tsadm contact set --email=user@example.com account|support|security
-tsadm contact set --from-file=contact.json account|support|security
+tsadm contact set account|support|security user@example.com
 tsadm contact resend-verification account|support|security
 ```
 
