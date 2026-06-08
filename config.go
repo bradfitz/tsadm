@@ -15,11 +15,13 @@ import (
 )
 
 type tailnetProfile struct {
-	Tailnet     string `json:"tailnet"`
-	Key         string `json:"key,omitempty"`
-	APIKey      string `json:"apiKey,omitempty"`
-	BearerToken string `json:"bearerToken,omitempty"`
-	BaseURL     string `json:"baseURL,omitempty"`
+	Tailnet       string `json:"tailnet"`
+	Key           string `json:"key,omitempty"`
+	APIKey        string `json:"apiKey,omitempty"`
+	BearerToken   string `json:"bearerToken,omitempty"`
+	OAuthClientID string `json:"oauthClientID,omitempty"`
+	OAuthSecret   string `json:"oauthSecret,omitempty"`
+	BaseURL       string `json:"baseURL,omitempty"`
 }
 
 type namedTailnetProfile struct {
@@ -63,7 +65,9 @@ func runConfig(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 			return err
 		}
 		profile := tailnetProfile{Tailnet: tailnet}
-		if *bearer || isBearerCredential(credential) {
+		if isOAuthClientSecret(credential) {
+			profile.OAuthSecret = credential
+		} else if *bearer {
 			profile.BearerToken = credential
 		} else {
 			profile.APIKey = credential
@@ -105,15 +109,36 @@ func runConfig(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		}
 		return writeOK(stdout)
 	case "check":
-		if len(args) != 2 {
-			return errors.New("usage: tsadm config check <alias>")
+		if len(args) > 2 {
+			return errors.New("usage: tsadm config check [<alias>]")
 		}
-		profile, ok, err := readTailnetProfile(getenv, args[1])
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return fmt.Errorf("unknown tailnet alias %q", args[1])
+		var profile tailnetProfile
+		var ok bool
+		var err error
+		if len(args) == 2 {
+			profile, ok, err = readTailnetProfile(getenv, args[1])
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return fmt.Errorf("unknown tailnet alias %q", args[1])
+			}
+		} else if cfg.tailnet != "" {
+			profile, ok, err = readTailnetProfile(getenv, cfg.tailnet)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return fmt.Errorf("unknown tailnet alias %q", cfg.tailnet)
+			}
+		} else {
+			profile, ok, err = readDefaultTailnetProfile(getenv)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return errors.New("no default tailnet; run tsadm config set-default-tailnet <alias>")
+			}
 		}
 		if err := checkTailnetProfile(ctx, cfg, profile, client); err != nil {
 			return err
@@ -129,6 +154,8 @@ func checkTailnetProfile(ctx context.Context, base config, profile tailnetProfil
 	cfg.tailnet = profile.Tailnet
 	cfg.apiKey = profile.APIKey
 	cfg.bearerToken = profile.BearerToken
+	cfg.oauthClientID = profile.OAuthClientID
+	cfg.oauthSecret = profile.OAuthSecret
 	if profile.BaseURL != "" {
 		cfg.baseURL = strings.TrimRight(profile.BaseURL, "/")
 	}
@@ -139,10 +166,19 @@ func checkTailnetProfile(ctx context.Context, base config, profile tailnetProfil
 	if cfg.bearerToken, err = resolveSecretValue(cfg.bearerToken); err != nil {
 		return fmt.Errorf("bearer token: %w", err)
 	}
-	cfg.apiKey, cfg.bearerToken = normalizeCredentialPair(cfg.apiKey, cfg.bearerToken)
+	if cfg.oauthSecret, err = resolveSecretValue(cfg.oauthSecret); err != nil {
+		return fmt.Errorf("OAuth client secret: %w", err)
+	}
+	cfg.apiKey, cfg.bearerToken, cfg.oauthClientID, cfg.oauthSecret = normalizeCredentials(cfg.apiKey, cfg.bearerToken, cfg.oauthClientID, cfg.oauthSecret)
 	api, err := newAPIClient(cfg, client)
 	if err != nil {
 		return err
+	}
+	if cfg.oauthSecret != "" && cfg.oauthClientID != "" {
+		if _, err := api.client.Keys().Get(ctx, cfg.oauthClientID); err != nil {
+			return fmt.Errorf("check tailnet %q: %w", cfg.tailnet, err)
+		}
+		return nil
 	}
 	if _, err := api.client.Devices().List(ctx); err != nil {
 		return fmt.Errorf("check tailnet %q: %w", cfg.tailnet, err)
@@ -256,6 +292,10 @@ func applyDiskConfig(cfg *config, getenv func(string) (string, bool), opts profi
 	if !opts.bearerTokenSet && profile.BearerToken != "" {
 		cfg.bearerToken = profile.BearerToken
 	}
+	if !opts.apiKeySet && !opts.bearerTokenSet && profile.OAuthSecret != "" {
+		cfg.oauthClientID = profile.OAuthClientID
+		cfg.oauthSecret = profile.OAuthSecret
+	}
 	if !opts.baseURLSet && profile.BaseURL != "" {
 		cfg.baseURL = strings.TrimRight(profile.BaseURL, "/")
 	}
@@ -325,10 +365,6 @@ func readTailnetProfileFile(path string) (tailnetProfile, bool, error) {
 	if err := json.Unmarshal(body, &profile); err != nil {
 		return tailnetProfile{}, false, err
 	}
-	if profile.APIKey == "" && profile.Key != "" {
-		profile.APIKey = profile.Key
-		profile.Key = ""
-	}
 	profile.normalizeCredentials()
 	if profile.Tailnet == "" {
 		return tailnetProfile{}, false, fmt.Errorf("%s: missing tailnet", path)
@@ -342,7 +378,7 @@ func writeTailnetProfile(getenv func(string) (string, bool), alias string, profi
 	}
 	profile.Key = ""
 	profile.normalizeCredentials()
-	if profile.APIKey == "" && profile.BearerToken == "" {
+	if profile.APIKey == "" && profile.BearerToken == "" && profile.OAuthSecret == "" {
 		return errors.New("missing credential")
 	}
 	path, err := tailnetProfilePath(getenv, alias)
@@ -361,26 +397,38 @@ func writeTailnetProfile(getenv func(string) (string, bool), alias string, profi
 }
 
 func (profile *tailnetProfile) normalizeCredentials() {
-	if profile.APIKey == "" && profile.BearerToken == "" && profile.Key != "" {
-		if isBearerCredential(profile.Key) {
-			profile.BearerToken = profile.Key
-		} else {
-			profile.APIKey = profile.Key
+	profile.APIKey, profile.BearerToken, profile.OAuthClientID, profile.OAuthSecret = normalizeCredentials(profile.APIKey, profile.BearerToken, profile.OAuthClientID, firstNonEmpty(profile.OAuthSecret, profile.Key))
+	profile.Key = ""
+}
+
+func normalizeCredentials(apiKey, bearerToken, oauthClientID, oauthSecret string) (string, string, string, string) {
+	if oauthSecret == "" && isOAuthClientSecret(apiKey) {
+		oauthSecret = apiKey
+		apiKey = ""
+	}
+	if oauthSecret == "" && isOAuthClientSecret(bearerToken) {
+		oauthSecret = bearerToken
+		bearerToken = ""
+	}
+	if oauthClientID == "" && oauthSecret != "" {
+		if id, ok := oauthClientIDFromSecret(oauthSecret); ok {
+			oauthClientID = id
 		}
-		profile.Key = ""
 	}
-	profile.APIKey, profile.BearerToken = normalizeCredentialPair(profile.APIKey, profile.BearerToken)
+	return apiKey, bearerToken, oauthClientID, oauthSecret
 }
 
-func normalizeCredentialPair(apiKey, bearerToken string) (string, string) {
-	if bearerToken == "" && isBearerCredential(apiKey) {
-		return "", apiKey
-	}
-	return apiKey, bearerToken
-}
-
-func isBearerCredential(credential string) bool {
+func isOAuthClientSecret(credential string) bool {
 	return strings.HasPrefix(credential, "tskey-client-")
+}
+
+func oauthClientIDFromSecret(secret string) (string, bool) {
+	rest, ok := strings.CutPrefix(secret, "tskey-client-")
+	if !ok {
+		return "", false
+	}
+	id, _, ok := strings.Cut(rest, "-")
+	return id, ok && id != ""
 }
 
 func setDefaultTailnetProfile(getenv func(string) (string, bool), alias string) error {
@@ -484,6 +532,8 @@ func profileAuthSummary(profile tailnetProfile) (string, string) {
 		return "api-key", credentialSummary(profile.APIKey)
 	case profile.BearerToken != "":
 		return "bearer-token", credentialSummary(profile.BearerToken)
+	case profile.OAuthSecret != "":
+		return "oauth-client", credentialSummary(profile.OAuthSecret)
 	default:
 		return "", ""
 	}

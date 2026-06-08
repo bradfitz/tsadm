@@ -399,7 +399,7 @@ func TestConfigAddTailnetInfersBearerToken(t *testing.T) {
 
 	var out, errOut bytes.Buffer
 	err := run(context.Background(), []string{
-		"config", "add-tailnet", "--check=false", "foo", "example.com", "tskey-client-test",
+		"config", "add-tailnet", "--check=false", "foo", "example.com", "tskey-client-client123-test",
 	}, &out, &errOut, getenv, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -408,15 +408,15 @@ func TestConfigAddTailnetInfersBearerToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "{\n  \"tailnet\": \"example.com\",\n  \"bearerToken\": \"tskey-client-test\"\n}\n"
+	want := "{\n  \"tailnet\": \"example.com\",\n  \"oauthClientID\": \"client123\",\n  \"oauthSecret\": \"tskey-client-client123-test\"\n}\n"
 	if string(body) != want {
 		t.Fatalf("profile = %q", string(body))
 	}
 }
 
-func TestTailnetProfileClientTokenAPIKeyUsesBearer(t *testing.T) {
+func TestTailnetProfileClientTokenAPIKeyUsesOAuth(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "foo"), []byte(`{"tailnet":"example.com","apiKey":"tskey-client-existing"}`), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "foo"), []byte(`{"tailnet":"example.com","apiKey":"tskey-client-client123-secret"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	getenv := func(name string) (string, bool) {
@@ -426,11 +426,26 @@ func TestTailnetProfileClientTokenAPIKeyUsesBearer(t *testing.T) {
 		return "", false
 	}
 
-	var gotPath, gotAuth string
+	var gotPath, gotAuth, gotTokenForm string
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotPath = r.URL.Path
-		gotAuth = r.Header.Get("Authorization")
-		w.Write([]byte("{\"users\":[]}"))
+		switch r.URL.Path {
+		case "/api/v2/oauth/token":
+			if r.Method != "POST" {
+				t.Errorf("method = %q", r.Method)
+			}
+			if err := r.ParseForm(); err != nil {
+				t.Error(err)
+			}
+			gotTokenForm = r.Form.Encode()
+			w.Write([]byte(`{"access_token":"access-token","token_type":"Bearer"}`))
+		case "/api/v2/tailnet/example.com/users":
+			gotPath = r.URL.Path
+			gotAuth = r.Header.Get("Authorization")
+			w.Write([]byte("{\"users\":[]}"))
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
 	}))
 	defer ts.Close()
 
@@ -446,20 +461,31 @@ func TestTailnetProfileClientTokenAPIKeyUsesBearer(t *testing.T) {
 	if gotPath != "/api/v2/tailnet/example.com/users" {
 		t.Fatalf("path = %q", gotPath)
 	}
-	if gotAuth != "Bearer tskey-client-existing" {
+	if gotAuth != "Bearer access-token" {
 		t.Fatalf("authorization = %q", gotAuth)
+	}
+	if gotTokenForm != "client_id=client123&client_secret=tskey-client-client123-secret&grant_type=client_credentials" {
+		t.Fatalf("token form = %q", gotTokenForm)
 	}
 }
 
-func TestAPIKeyClientTokenFromFileUsesBearer(t *testing.T) {
+func TestAPIKeyClientTokenFromFileUsesOAuth(t *testing.T) {
 	keyFile := filepath.Join(t.TempDir(), "token")
-	if err := os.WriteFile(keyFile, []byte("tskey-client-file\n"), 0600); err != nil {
+	if err := os.WriteFile(keyFile, []byte("tskey-client-client123-file\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	var gotAuth string
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotAuth = r.Header.Get("Authorization")
-		w.Write([]byte("{\"acls\":[]}"))
+		switch r.URL.Path {
+		case "/api/v2/oauth/token":
+			w.Write([]byte(`{"access_token":"file-access-token","token_type":"Bearer"}`))
+		case "/api/v2/tailnet/example.com/acl":
+			gotAuth = r.Header.Get("Authorization")
+			w.Write([]byte("{\"acls\":[]}"))
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
 	}))
 	defer ts.Close()
 
@@ -473,8 +499,64 @@ func TestAPIKeyClientTokenFromFileUsesBearer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if gotAuth != "Bearer tskey-client-file" {
+	if gotAuth != "Bearer file-access-token" {
 		t.Fatalf("authorization = %q", gotAuth)
+	}
+}
+
+func TestConfigCheckDefaultTailnetOAuth(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "foo"), []byte(`{"tailnet":"example.com","oauthSecret":"tskey-client-client123-secret"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("foo", filepath.Join(dir, "default")); err != nil {
+		t.Fatal(err)
+	}
+	getenv := func(name string) (string, bool) {
+		if name == "TSADM_CONFIG_DIR" {
+			return dir, true
+		}
+		return "", false
+	}
+
+	var gotTokenForm, gotKeyAuth string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v2/oauth/token":
+			if r.Method != "POST" {
+				t.Errorf("method = %q", r.Method)
+			}
+			if err := r.ParseForm(); err != nil {
+				t.Error(err)
+			}
+			gotTokenForm = r.Form.Encode()
+			w.Write([]byte(`{"access_token":"access-token","token_type":"Bearer"}`))
+		case "/api/v2/tailnet/example.com/keys/client123":
+			gotKeyAuth = r.Header.Get("Authorization")
+			w.Write([]byte(`{"id":"client123"}`))
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer ts.Close()
+
+	var out, errOut bytes.Buffer
+	err := run(context.Background(), []string{
+		"--base-url=" + ts.URL,
+		"config", "check",
+	}, &out, &errOut, getenv, ts.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotTokenForm != "client_id=client123&client_secret=tskey-client-client123-secret&grant_type=client_credentials" {
+		t.Fatalf("token form = %q", gotTokenForm)
+	}
+	if gotKeyAuth != "Bearer access-token" {
+		t.Fatalf("key authorization = %q", gotKeyAuth)
+	}
+	if out.String() != "ok\n" {
+		t.Fatalf("output = %q", out.String())
 	}
 }
 

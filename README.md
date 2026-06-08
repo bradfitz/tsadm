@@ -41,8 +41,9 @@ Each alias is a file named after the alias, containing JSON:
 default is a symlink named `default` pointing to the alias file, for example
 `~/.config/tsadm/default -> foo`.
 
-Credentials starting with `tskey-client-` are OAuth client tokens and are treated
-as bearer tokens automatically, even if they were entered as an API key.
+Credentials starting with `tskey-client-` are OAuth client secrets and are
+exchanged for bearer access tokens automatically, even if they were entered as
+an API key.
 
 `config add-tailnet` consumes positional arguments as alias, tailnet, then
 credential, and prompts for any omitted suffix. It checks the credentials with
@@ -102,7 +103,7 @@ tsadm policy validate [--from-file=file]
 tsadm config add-tailnet [--bearer-token] [--check=false] [<alias> [<tailnet> [<credential>]]]
 tsadm config list-tailnets [--json]
 tsadm config set-default-tailnet <alias>
-tsadm config check <alias>
+tsadm config check [<alias>]
 
 tsadm device list [--all] [--json]
 tsadm device get [--all] [--json] <device-id>

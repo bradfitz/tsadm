@@ -22,6 +22,8 @@ type config struct {
 	tailnet        string
 	apiKey         string
 	bearerToken    string
+	oauthClientID  string
+	oauthSecret    string
 	baseURL        string
 	credentialHint string
 }
@@ -165,7 +167,10 @@ func parseGlobalFlags(args []string, getenv func(string) (string, bool)) (config
 	if cfg.bearerToken, err = resolveSecretValue(cfg.bearerToken); err != nil {
 		return cfg, nil, fmt.Errorf("bearer token: %w", err)
 	}
-	cfg.apiKey, cfg.bearerToken = normalizeCredentialPair(cfg.apiKey, cfg.bearerToken)
+	if cfg.oauthSecret, err = resolveSecretValue(cfg.oauthSecret); err != nil {
+		return cfg, nil, fmt.Errorf("OAuth client secret: %w", err)
+	}
+	cfg.apiKey, cfg.bearerToken, cfg.oauthClientID, cfg.oauthSecret = normalizeCredentials(cfg.apiKey, cfg.bearerToken, cfg.oauthClientID, cfg.oauthSecret)
 	return cfg, rest, nil
 }
 
@@ -204,12 +209,20 @@ func newAPIClient(cfg config, httpClient *http.Client) (*apiClient, error) {
 	if cfg.baseURL == "" {
 		return nil, errors.New("missing API base URL")
 	}
-	if cfg.apiKey == "" && cfg.bearerToken == "" {
+	if cfg.apiKey == "" && cfg.bearerToken == "" && cfg.oauthSecret == "" {
 		msg := "missing credentials; set --api-key, --bearer-token, $TAILSCALE_API_KEY, or $TAILSCALE_ACCESS_TOKEN"
 		if cfg.credentialHint != "" {
 			msg += "; " + cfg.credentialHint
 		}
 		return nil, errors.New(msg)
+	}
+	if cfg.oauthSecret != "" {
+		token, err := exchangeOAuthClientToken(context.Background(), cfg, httpClient)
+		if err != nil {
+			return nil, err
+		}
+		cfg.bearerToken = token
+		cfg.apiKey = ""
 	}
 	baseURL, err := parseClientBaseURL(cfg.baseURL)
 	if err != nil {
@@ -229,6 +242,63 @@ func newAPIClient(cfg config, httpClient *http.Client) (*apiClient, error) {
 		httpClient = http.DefaultClient
 	}
 	return &apiClient{client: client, base: baseURL, http: httpClient, cfg: cfg}, nil
+}
+
+func exchangeOAuthClientToken(ctx context.Context, cfg config, httpClient *http.Client) (string, error) {
+	if cfg.oauthClientID == "" {
+		id, ok := oauthClientIDFromSecret(cfg.oauthSecret)
+		if !ok {
+			return "", errors.New("OAuth client secret requires an OAuth client ID")
+		}
+		cfg.oauthClientID = id
+	}
+	baseURL, err := parseClientBaseURL(cfg.baseURL)
+	if err != nil {
+		return "", err
+	}
+	tokenURL := *baseURL
+	tokenURL = *tokenURL.JoinPath("api", "v2", "oauth", "token")
+	form := url.Values{
+		"grant_type":    {"client_credentials"},
+		"client_id":     {cfg.oauthClientID},
+		"client_secret": {cfg.oauthSecret},
+	}
+	req, err := http.NewRequestWithContext(ctx, "POST", tokenURL.String(), strings.NewReader(form.Encode()))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", "tsadm")
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Accept", "application/json")
+	if httpClient == nil {
+		httpClient = http.DefaultClient
+	}
+	res, err := httpClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer res.Body.Close()
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		return "", err
+	}
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		return "", fmt.Errorf("OAuth token exchange: %s: %s", res.Status, strings.TrimSpace(string(body)))
+	}
+	var token struct {
+		AccessToken string `json:"access_token"`
+		TokenType   string `json:"token_type"`
+	}
+	if err := json.Unmarshal(body, &token); err != nil {
+		return "", err
+	}
+	if token.AccessToken == "" {
+		return "", errors.New("OAuth token exchange: missing access_token")
+	}
+	if token.TokenType != "" && !strings.EqualFold(token.TokenType, "Bearer") {
+		return "", fmt.Errorf("OAuth token exchange: unsupported token_type %q", token.TokenType)
+	}
+	return token.AccessToken, nil
 }
 
 func (api *apiClient) doJSON(ctx context.Context, method string, path []string, body any, out any) error {
@@ -345,7 +415,7 @@ func usage(w io.Writer) {
   tsadm config add-tailnet [--bearer-token] [--check=false] [<alias> [<tailnet> [<credential>]]]
   tsadm config list-tailnets [--json]
   tsadm config set-default-tailnet <alias>
-  tsadm config check <alias>
+  tsadm config check [<alias>]
 
 flags:
   --tailnet=<tailnet>        defaults to $TAILNET, then tsadm config default
