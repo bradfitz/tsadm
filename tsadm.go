@@ -165,6 +165,7 @@ func parseGlobalFlags(args []string, getenv func(string) (string, bool)) (config
 	if cfg.bearerToken, err = resolveSecretValue(cfg.bearerToken); err != nil {
 		return cfg, nil, fmt.Errorf("bearer token: %w", err)
 	}
+	cfg.apiKey, cfg.bearerToken = normalizeCredentialPair(cfg.apiKey, cfg.bearerToken)
 	return cfg, rest, nil
 }
 

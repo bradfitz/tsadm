@@ -63,7 +63,7 @@ func runConfig(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 			return err
 		}
 		profile := tailnetProfile{Tailnet: tailnet}
-		if *bearer {
+		if *bearer || isBearerCredential(credential) {
 			profile.BearerToken = credential
 		} else {
 			profile.APIKey = credential
@@ -139,6 +139,7 @@ func checkTailnetProfile(ctx context.Context, base config, profile tailnetProfil
 	if cfg.bearerToken, err = resolveSecretValue(cfg.bearerToken); err != nil {
 		return fmt.Errorf("bearer token: %w", err)
 	}
+	cfg.apiKey, cfg.bearerToken = normalizeCredentialPair(cfg.apiKey, cfg.bearerToken)
 	api, err := newAPIClient(cfg, client)
 	if err != nil {
 		return err
@@ -328,6 +329,7 @@ func readTailnetProfileFile(path string) (tailnetProfile, bool, error) {
 		profile.APIKey = profile.Key
 		profile.Key = ""
 	}
+	profile.normalizeCredentials()
 	if profile.Tailnet == "" {
 		return tailnetProfile{}, false, fmt.Errorf("%s: missing tailnet", path)
 	}
@@ -339,6 +341,7 @@ func writeTailnetProfile(getenv func(string) (string, bool), alias string, profi
 		return errors.New("missing tailnet")
 	}
 	profile.Key = ""
+	profile.normalizeCredentials()
 	if profile.APIKey == "" && profile.BearerToken == "" {
 		return errors.New("missing credential")
 	}
@@ -355,6 +358,29 @@ func writeTailnetProfile(getenv func(string) (string, bool), alias string, profi
 	}
 	body = append(body, '\n')
 	return os.WriteFile(path, body, 0600)
+}
+
+func (profile *tailnetProfile) normalizeCredentials() {
+	if profile.APIKey == "" && profile.BearerToken == "" && profile.Key != "" {
+		if isBearerCredential(profile.Key) {
+			profile.BearerToken = profile.Key
+		} else {
+			profile.APIKey = profile.Key
+		}
+		profile.Key = ""
+	}
+	profile.APIKey, profile.BearerToken = normalizeCredentialPair(profile.APIKey, profile.BearerToken)
+}
+
+func normalizeCredentialPair(apiKey, bearerToken string) (string, string) {
+	if bearerToken == "" && isBearerCredential(apiKey) {
+		return "", apiKey
+	}
+	return apiKey, bearerToken
+}
+
+func isBearerCredential(credential string) bool {
+	return strings.HasPrefix(credential, "tskey-client-")
 }
 
 func setDefaultTailnetProfile(getenv func(string) (string, bool), alias string) error {
