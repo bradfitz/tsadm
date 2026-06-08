@@ -12,7 +12,7 @@ import (
 
 func runDevice(ctx context.Context, api *apiClient, args []string, stdout io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: tsadm device list|get|delete|authorize|deauthorize|rename|tags|routes|attrs")
+		return errors.New("usage: tsadm device list|get|delete|authorize|deauthorize|rename|tags|routes|attrs|invite|invites")
 	}
 	switch args[0] {
 	case "list":
@@ -151,6 +151,8 @@ func runDevice(ctx context.Context, api *apiClient, args []string, stdout io.Wri
 			return writeJSON(stdout, attrs)
 		}
 		return writeDevicePostureAttrs(stdout, attrs)
+	case "invite", "invites":
+		return runDeviceInviteSubcommand(ctx, api, args, stdout)
 	default:
 		return fmt.Errorf("unknown device command %q", args[0])
 	}

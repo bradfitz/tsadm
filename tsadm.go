@@ -79,6 +79,18 @@ func runWithInput(ctx context.Context, args []string, stdin io.Reader, stdout, s
 			return err
 		}
 		return runUsers(ctx, api, rest[0], rest[1:], stdout)
+	case "user-invite", "user-invites":
+		api, err := newAPIClient(cfg, client)
+		if err != nil {
+			return err
+		}
+		return runUserInvites(ctx, api, rest[0], rest[1:], stdout)
+	case "device-invite", "device-invites":
+		api, err := newAPIClient(cfg, client)
+		if err != nil {
+			return err
+		}
+		return runDeviceInvites(ctx, api, rest[1:], stdout)
 	case "settings":
 		api, err := newAPIClient(cfg, client)
 		if err != nil {
@@ -412,6 +424,8 @@ func usage(w io.Writer) {
   tsadm [flags] key list [--user-only] [--json]
   tsadm [flags] dns nameservers list [--json]
   tsadm [flags] user list [--json]
+  tsadm [flags] user-invite list [--json]
+  tsadm [flags] device-invite get [--json] <invite-id>
   tsadm config add-tailnet [--bearer-token] [--check=false] [<alias> [<tailnet> [<credential>]]]
   tsadm config list-tailnets [--json]
   tsadm config set-default-tailnet <alias>

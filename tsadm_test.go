@@ -1216,6 +1216,106 @@ func TestUserLifecycleCommands(t *testing.T) {
 	}
 }
 
+func TestUserInviteCommands(t *testing.T) {
+	inviteFile := writeTempFile(t, t.TempDir(), "invite.json", `[{"email":"bob@example.com","role":"member"}]`)
+	var got []requestRecord
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, readRequestRecord(t, r))
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v2/tailnet/example.com/user-invites":
+			w.Write([]byte(`[{"id":"inv1","email":"alice@example.com","role":"member","inviteUrl":"https://login.tailscale.com/a/inv1"}]`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v2/tailnet/example.com/user-invites":
+			w.Write([]byte(`[{"id":"inv2","email":"bob@example.com","role":"member"}]`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v2/user-invites/inv1":
+			w.Write([]byte(`{"id":"inv1","email":"alice@example.com","role":"member"}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v2/user-invites/inv1/resend":
+			w.WriteHeader(http.StatusOK)
+		case r.Method == http.MethodDelete && r.URL.Path == "/api/v2/user-invites/inv1":
+			w.WriteHeader(http.StatusOK)
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.String())
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer ts.Close()
+
+	cmds := [][]string{
+		{"user-invites", "list"},
+		{"user-invite", "create", "--email=alice@example.com", "--role=member"},
+		{"user-invite", "create", "--from-file=" + inviteFile},
+		{"user-invite", "get", "inv1"},
+		{"user-invite", "resend", "inv1"},
+		{"user-invite", "delete", "inv1"},
+	}
+	for _, cmd := range cmds {
+		runTestCommand(t, ts, cmd...)
+	}
+
+	want := []requestRecord{
+		{method: "GET", path: "/api/v2/tailnet/example.com/user-invites"},
+		{method: "POST", path: "/api/v2/tailnet/example.com/user-invites", body: `[{"email":"alice@example.com","role":"member"}]`},
+		{method: "POST", path: "/api/v2/tailnet/example.com/user-invites", body: `[{"email":"bob@example.com","role":"member"}]`},
+		{method: "GET", path: "/api/v2/user-invites/inv1"},
+		{method: "POST", path: "/api/v2/user-invites/inv1/resend"},
+		{method: "DELETE", path: "/api/v2/user-invites/inv1"},
+	}
+	if !equalRecords(got, want) {
+		t.Fatalf("requests = %#v", got)
+	}
+}
+
+func TestDeviceInviteCommands(t *testing.T) {
+	acceptFile := writeTempFile(t, t.TempDir(), "accept.json", `[{"invite":"https://login.tailscale.com/admin/invite/dev1"}]`)
+	var got []requestRecord
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, readRequestRecord(t, r))
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v2/device/n1/device-invites":
+			w.Write([]byte(`[{"id":"dev1","email":"alice@example.com","deviceId":123,"inviteUrl":"https://login.tailscale.com/a/dev1"}]`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v2/device/n1/device-invites":
+			w.Write([]byte(`[{"id":"dev2","email":"bob@example.com","deviceId":123}]`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v2/device-invites/dev1":
+			w.Write([]byte(`{"id":"dev1","email":"alice@example.com","deviceId":123}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v2/device-invites/dev1/resend":
+			w.WriteHeader(http.StatusOK)
+		case r.Method == http.MethodDelete && r.URL.Path == "/api/v2/device-invites/dev1":
+			w.WriteHeader(http.StatusOK)
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v2/device-invites/-/accept":
+			w.Write([]byte(`{"accepted":true}`))
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.String())
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer ts.Close()
+
+	cmds := [][]string{
+		{"device", "invites", "list", "n1"},
+		{"device", "invite", "create", "--email=bob@example.com", "--multi-use", "--allow-exit-node", "n1"},
+		{"device-invite", "get", "dev1"},
+		{"device-invite", "resend", "dev1"},
+		{"device-invite", "delete", "dev1"},
+		{"device-invite", "accept", "https://login.tailscale.com/admin/invite/dev1"},
+		{"device-invite", "accept", "--from-file=" + acceptFile},
+	}
+	for _, cmd := range cmds {
+		runTestCommand(t, ts, cmd...)
+	}
+
+	want := []requestRecord{
+		{method: "GET", path: "/api/v2/device/n1/device-invites"},
+		{method: "POST", path: "/api/v2/device/n1/device-invites", body: `[{"allowExitNode":true,"email":"bob@example.com","multiUse":true}]`},
+		{method: "GET", path: "/api/v2/device-invites/dev1"},
+		{method: "POST", path: "/api/v2/device-invites/dev1/resend"},
+		{method: "DELETE", path: "/api/v2/device-invites/dev1"},
+		{method: "POST", path: "/api/v2/device-invites/-/accept", body: `[{"invite":"https://login.tailscale.com/admin/invite/dev1"}]`},
+		{method: "POST", path: "/api/v2/device-invites/-/accept", body: `[{"invite":"https://login.tailscale.com/admin/invite/dev1"}]`},
+	}
+	if !equalRecords(got, want) {
+		t.Fatalf("requests = %#v", got)
+	}
+}
+
 type requestRecord struct {
 	method string
 	path   string

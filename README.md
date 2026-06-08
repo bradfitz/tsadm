@@ -141,6 +141,19 @@ tsadm user suspend <user-id>
 tsadm user restore <user-id>
 tsadm user delete <user-id>
 
+tsadm user-invite list [--json]
+tsadm user-invite create [--email=email] [--role=role] [--from-file=file] [--json]
+tsadm user-invite get [--json] <invite-id>
+tsadm user-invite resend <invite-id>
+tsadm user-invite delete <invite-id>
+
+tsadm device invites list [--json] <device-id>
+tsadm device invite create [--email=email] [--multi-use] [--allow-exit-node] [--from-file=file] [--json] <device-id>
+tsadm device-invite get [--json] <invite-id>
+tsadm device-invite resend <invite-id>
+tsadm device-invite delete <invite-id>
+tsadm device-invite accept [--from-file=file] [--json] <invite-url-or-code>
+
 tsadm settings get [--json]
 tsadm settings patch --from-file=settings.json
 
