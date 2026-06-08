@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,7 +41,7 @@ type profileResolutionOptions struct {
 	baseURLSet     bool
 }
 
-func runConfig(args []string, stdout io.Writer, getenv func(string) (string, bool)) error {
+func runConfig(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) (string, bool)) error {
 	if len(args) == 0 {
 		return errors.New("usage: tsadm config add-tailnet|list-tailnets|set-default-tailnet")
 	}
@@ -51,10 +52,13 @@ func runConfig(args []string, stdout io.Writer, getenv func(string) (string, boo
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
-		if fs.NArg() != 3 {
-			return errors.New("usage: tsadm config add-tailnet [--bearer-token] <alias> <tailnet> <credential>")
+		if fs.NArg() > 3 {
+			return errors.New("usage: tsadm config add-tailnet [--bearer-token] [<alias> [<tailnet> [<credential>]]]")
 		}
-		alias, tailnet, credential := fs.Arg(0), fs.Arg(1), fs.Arg(2)
+		alias, tailnet, credential, err := readTailnetProfileArgs(stdin, stderr, fs.Args())
+		if err != nil {
+			return err
+		}
 		profile := tailnetProfile{Tailnet: tailnet}
 		if *bearer {
 			profile.BearerToken = credential
@@ -92,6 +96,61 @@ func runConfig(args []string, stdout io.Writer, getenv func(string) (string, boo
 	default:
 		return fmt.Errorf("unknown config command %q", args[0])
 	}
+}
+
+func readTailnetProfileArgs(stdin io.Reader, stderr io.Writer, args []string) (alias, tailnet, credential string, err error) {
+	if len(args) > 0 {
+		alias = args[0]
+	}
+	if len(args) > 1 {
+		tailnet = args[1]
+	}
+	if len(args) > 2 {
+		credential = args[2]
+	}
+	reader := bufio.NewReader(stdin)
+	if alias == "" {
+		alias, err = promptLine(reader, stderr, "Alias: ")
+		if err != nil {
+			return "", "", "", err
+		}
+	}
+	if tailnet == "" {
+		tailnet, err = promptLine(reader, stderr, "Tailnet: ")
+		if err != nil {
+			return "", "", "", err
+		}
+	}
+	if credential == "" {
+		credential, err = promptLine(reader, stderr, "Credential: ")
+		if err != nil {
+			return "", "", "", err
+		}
+	}
+	if alias == "" {
+		return "", "", "", errors.New("missing alias")
+	}
+	if tailnet == "" {
+		return "", "", "", errors.New("missing tailnet")
+	}
+	if credential == "" {
+		return "", "", "", errors.New("missing credential")
+	}
+	return alias, tailnet, credential, nil
+}
+
+func promptLine(reader *bufio.Reader, stderr io.Writer, prompt string) (string, error) {
+	if _, err := fmt.Fprint(stderr, prompt); err != nil {
+		return "", err
+	}
+	line, err := reader.ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return "", err
+	}
+	if err == io.EOF && line == "" {
+		return "", io.ErrUnexpectedEOF
+	}
+	return strings.TrimSpace(line), nil
 }
 
 func applyDiskConfig(cfg *config, getenv func(string) (string, bool), opts profileResolutionOptions) error {

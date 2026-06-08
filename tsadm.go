@@ -26,13 +26,17 @@ type config struct {
 }
 
 func main() {
-	if err := run(context.Background(), os.Args[1:], os.Stdout, os.Stderr, os.LookupEnv, http.DefaultClient); err != nil {
+	if err := runWithInput(context.Background(), os.Args[1:], os.Stdin, os.Stdout, os.Stderr, os.LookupEnv, http.DefaultClient); err != nil {
 		fmt.Fprintf(os.Stderr, "tsadm: %v\n", err)
 		os.Exit(1)
 	}
 }
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv func(string) (string, bool), client *http.Client) error {
+	return runWithInput(ctx, args, strings.NewReader(""), stdout, stderr, getenv, client)
+}
+
+func runWithInput(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) (string, bool), client *http.Client) error {
 	cfg, rest, err := parseGlobalFlags(args, getenv)
 	if err != nil {
 		return err
@@ -109,7 +113,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 		}
 		return runLogs(ctx, api, rest[1:], stdout)
 	case "config":
-		return runConfig(rest[1:], stdout, getenv)
+		return runConfig(rest[1:], stdin, stdout, stderr, getenv)
 	case "help", "-h", "--help":
 		usage(stdout)
 		return nil
@@ -331,7 +335,7 @@ func usage(w io.Writer) {
   tsadm [flags] key list [--user-only] [--json]
   tsadm [flags] dns nameservers list [--json]
   tsadm [flags] user list [--json]
-  tsadm config add-tailnet [--bearer-token] <alias> <tailnet> <credential>
+  tsadm config add-tailnet [--bearer-token] [<alias> [<tailnet> [<credential>]]]
   tsadm config list-tailnets [--json]
   tsadm config set-default-tailnet <alias>
 

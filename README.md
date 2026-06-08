@@ -41,6 +41,9 @@ Each alias is a file named after the alias, containing JSON:
 default is a symlink named `default` pointing to the alias file, for example
 `~/.config/tsadm/default -> foo`.
 
+`config add-tailnet` consumes positional arguments as alias, tailnet, then
+credential, and prompts for any omitted suffix.
+
 Useful global flags:
 
 ```
@@ -92,7 +95,7 @@ tsadm policy get [--json]
 tsadm policy set [--from-file=file] [--etag=etag]
 tsadm policy validate [--from-file=file]
 
-tsadm config add-tailnet [--bearer-token] <alias> <tailnet> <credential>
+tsadm config add-tailnet [--bearer-token] [<alias> [<tailnet> [<credential>]]]
 tsadm config list-tailnets [--json]
 tsadm config set-default-tailnet <alias>
 

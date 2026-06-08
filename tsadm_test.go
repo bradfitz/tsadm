@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -235,6 +236,89 @@ func TestConfigListDoesNotResolveCredentials(t *testing.T) {
 		if err := run(context.Background(), cmd, &out, &errOut, getenv, nil); err != nil {
 			t.Fatalf("%v: %v", cmd, err)
 		}
+	}
+}
+
+func TestConfigAddTailnetPrompts(t *testing.T) {
+	dir := t.TempDir()
+	getenv := func(name string) (string, bool) {
+		if name == "TSADM_CONFIG_DIR" {
+			return dir, true
+		}
+		return "", false
+	}
+
+	var out, errOut bytes.Buffer
+	err := runWithInput(context.Background(),
+		[]string{"config", "add-tailnet"},
+		strings.NewReader("foo\nexample.com\nfile:/tmp/foo.key\n"),
+		&out,
+		&errOut,
+		getenv,
+		nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "ok\n" {
+		t.Fatalf("output = %q", out.String())
+	}
+	if errOut.String() != "Alias: Tailnet: Credential: " {
+		t.Fatalf("prompts = %q", errOut.String())
+	}
+	body, err := os.ReadFile(filepath.Join(dir, "foo"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "{\n  \"tailnet\": \"example.com\",\n  \"apiKey\": \"file:/tmp/foo.key\"\n}\n"
+	if string(body) != want {
+		t.Fatalf("profile = %q", string(body))
+	}
+}
+
+func TestConfigAddTailnetPromptsMissingSuffix(t *testing.T) {
+	dir := t.TempDir()
+	getenv := func(name string) (string, bool) {
+		if name == "TSADM_CONFIG_DIR" {
+			return dir, true
+		}
+		return "", false
+	}
+
+	var out, errOut bytes.Buffer
+	err := runWithInput(context.Background(),
+		[]string{"config", "add-tailnet", "--bearer-token", "foo"},
+		strings.NewReader("example.com\nfile:/tmp/token\n"),
+		&out,
+		&errOut,
+		getenv,
+		nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if errOut.String() != "Tailnet: Credential: " {
+		t.Fatalf("prompts = %q", errOut.String())
+	}
+	body, err := os.ReadFile(filepath.Join(dir, "foo"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "{\n  \"tailnet\": \"example.com\",\n  \"bearerToken\": \"file:/tmp/token\"\n}\n"
+	if string(body) != want {
+		t.Fatalf("profile = %q", string(body))
+	}
+}
+
+func TestConfigAddTailnetTooManyArgs(t *testing.T) {
+	var out, errOut bytes.Buffer
+	err := runWithInput(context.Background(),
+		[]string{"config", "add-tailnet", "a", "b", "c", "d"},
+		strings.NewReader(""),
+		&out,
+		&errOut,
+		emptyEnv,
+		nil)
+	if err == nil {
+		t.Fatalf("expected error, got output %q", out.String())
 	}
 }
 
